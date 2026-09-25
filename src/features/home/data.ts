@@ -1,0 +1,1038 @@
+/**
+ * Mock data + formatters for the collections / debt-recovery dashboard.
+ * Swap the arrays below for an API later; keep the shapes.
+ */
+
+/** Malaysian Ringgit, e.g. "RM 12,450.00". */
+export function formatRM(value: number): string {
+	return `RM ${new Intl.NumberFormat("en-MY", {
+		minimumFractionDigits: 2,
+		maximumFractionDigits: 2,
+	}).format(value)}`;
+}
+
+/**
+ * Compact Ringgit for headline figures: "RM 3.98M", "RM 384.65K", "RM 0.00".
+ *
+ * Full precision is kept by `formatRM` for tables and detail rows — this is for
+ * stat cards, where an exact sen figure costs width without adding meaning.
+ */
+export function formatCompactRM(value: number): string {
+	const abs = Math.abs(value);
+	if (abs >= 1_000_000) return `RM ${(value / 1_000_000).toFixed(2)}M`;
+	if (abs >= 1_000) return `RM ${(value / 1_000).toFixed(2)}K`;
+	return formatRM(value);
+}
+
+/** Initials for an avatar fallback, e.g. "Mohd Azlan Bin Ahmad" -> "MA". */
+export function initials(name: string): string {
+	const parts = name.trim().split(/\s+/);
+	const first = parts[0]?.[0] ?? "";
+	const second = parts[1]?.[0] ?? "";
+	return (first + second).toUpperCase();
+}
+
+export type AccountStatus = "Active" | "Closed" | "Legal";
+
+export type AccountSummaryRow = {
+	label: string;
+	value: string;
+	/** Render the value with the destructive/overdue accent. */
+	overdue?: boolean;
+};
+
+export type ActivityKind =
+	| "call"
+	| "promise"
+	| "payment"
+	| "note"
+	| "remark";
+
+export type ActivityItem = {
+	id: string;
+	kind: ActivityKind;
+	when: string;
+	title: string;
+	description: string;
+	by: string;
+};
+
+export type LoanStatus = "DISBURSED" | "APPROVED" | "PENDING" | "REJECTED";
+
+export type LoanApplication = {
+	id: string;
+	submissionDate: string;
+	disbursedDate: string;
+	loanAmount: number;
+	status: LoanStatus;
+	entity: string;
+};
+
+export type LoanField = {
+	label: string;
+	value: string;
+	/** Span the full row width (e.g. long addresses / purpose). */
+	wide?: boolean;
+};
+
+export type LoanFieldGroup = {
+	title: string;
+	/** Optional accent for the section header bar. */
+	tone?: "default" | "emerald";
+	fields: LoanField[];
+};
+
+/** One row in the amortisation Details table. Values are display-ready strings. */
+export type AmortisationRow = {
+	no: number;
+	date: string;
+	openingPrincipal: string;
+	monthlyInstalment: string;
+	interest: string;
+	principal: string;
+	closingPrincipal: string;
+	outstandingInterest: string;
+	cumulativeInterest: string;
+};
+
+/** A single loan in the Loan Overview table, with its amortisation schedule. */
+export type LoanOverviewRow = {
+	dno: string;
+	loanNo: number;
+	blCode: string;
+	loanAmount: number;
+	disbursedDate: string;
+	startDate: string;
+	endDate: string;
+	tenure: number;
+	totalManualPayment: string;
+	loanStatus: string;
+	/** Summary shown above the amortisation Details table. */
+	source: string;
+	totalInterest: string;
+	monthlyInstalment: string;
+	/** Total installments for this loan (drives the count badge). */
+	totalInstalments: number;
+	/** Sample of the amortisation schedule (first N rows). */
+	amortisation: AmortisationRow[];
+};
+
+export type Account = {
+	id: string;
+	name: string;
+	accountNo: string;
+	nric: string;
+	phone: string;
+	email: string;
+	address: string;
+	status: AccountStatus;
+	outstanding: number;
+	totalSettled: number;
+	lastPayment: number;
+	lastPaymentDate: string;
+	nextPromise: number;
+	nextPromiseDate: string;
+	remark: string;
+	remarkFollowUp: string;
+	remarked: boolean;
+	lastActivityLabel: string;
+	summary: AccountSummaryRow[];
+	activity: ActivityItem[];
+	loanApplications: LoanApplication[];
+	loanDetailSections: LoanFieldGroup[];
+	loanOverview: LoanOverviewRow[];
+	customerInfoSections: LoanFieldGroup[];
+};
+
+/**
+ * Wire shape of /service-collection/collection/query/dashboard/total-cases.
+ *
+ * Totals for the whole caseload, plus a per-officer breakdown. The Total
+ * Assigned card reads the two top-level figures; `list-of-cases` returns the
+ * individual rows.
+ *
+ * SCREAMING_SNAKE mirrors the database columns the backend returns verbatim.
+ * api.ts maps it to AssignedTotals so the casing never reaches components.
+ */
+export type TotalCasesResponse = {
+	/** Assigned accounts across every officer the caller can see. */
+	TOTAL_ACCOUNTS: number;
+	/** Distinct customers behind those accounts — one person can hold several. */
+	UNIQUE_IC: number;
+	/** Per-officer split. Unused: the card shows the totals above. */
+	BY_COLLECTOR?: {
+		OFFICER_ID: string | null;
+		TOTAL_ACCOUNTS: number;
+		UNIQUE_IC: number;
+	}[];
+};
+
+/** View shape of the above — what components consume. */
+export type AssignedTotals = {
+	accounts: number;
+	uniqueIc: number;
+};
+
+/**
+ * One labelled figure inside a stat card.
+ *
+ * A card normally shows a single headline number; a card given `parts` shows
+ * these side by side with a divider instead — for figures that only mean
+ * something together, like accounts against the distinct customers holding
+ * them.
+ */
+export type StatPart = {
+	label: string;
+	value: string;
+};
+
+/**
+ * Wire shape of /service-collection/collection/query/dashboard/total-outstanding.
+ *
+ * `CASES_WITH_OUTSTANDING` counts only cases carrying a balance, so it runs
+ * higher than the assigned-case count from total-cases (1067 vs 1011).
+ */
+export type TotalOutstandingResponse = {
+	OFFICER_ID: string;
+	CASES_WITH_OUTSTANDING: number;
+	TOTAL_OUTSTANDING: number;
+};
+
+/** View shape of the above — what components consume. */
+export type OfficerOutstanding = {
+	officerId: string;
+	casesWithOutstanding: number;
+	totalOutstanding: number;
+};
+
+/**
+ * Wire shape of /service-collection/collection/query/dashboard/cases-by-collector.
+ *
+ * One row per assigned case. Carries no outstanding balance — the list omits
+ * that figure until an endpoint provides it.
+ */
+export type CasesByCollectorResponse = {
+	OFFICER_ID: string;
+	ENTITY: string;
+	/** Account number. */
+	D_NO: string;
+	/** Customer NRIC. Was `ID_NUMBER` before the list-of-cases rename. */
+	NRIC: string;
+	CUST_NAME: string;
+	/** Month the debt began ageing, "YYYY-MM". */
+	AGING_MTH_START: string;
+	/** Empty string when the case has never been called. */
+	RECENT_CALL_OUTCOME: string;
+	/** Dropped from the paged response; kept optional for older payloads. */
+	RECENT_CALL_OUTCOME_DESC?: string | null;
+	UPDATED_DATETIME: string;
+	/** Primary key of the collection row — what every write is addressed by. */
+	ROW_ID?: number;
+	/** Outstanding balance for the case. */
+	OUTSTANDING?: number | null;
+	/** Short remark code, e.g. "PROMISE". Empty or null when none. */
+	CALL_REMARKS?: string | null;
+	/** Why the account fell into collections, e.g. "RESIGNED". */
+	OCCPN_GROUP?: string | null;
+	/** How it is failing, e.g. "STOP PAYMENT". */
+	ACCT_TYPE?: string | null;
+	/**
+	 * Numbers on record for the case — the call picker's list.
+	 *
+	 * Optional because the paged response did not carry it at the time of
+	 * writing; read defensively so the picker fills in as soon as the backend
+	 * returns it. Accepts a bare string too, in case it lands unwrapped.
+	 */
+	MOBILE_NUMBER?: string[] | string | null;
+};
+
+/**
+ * Rows per page in the accounts list.
+ *
+ * Client-side: `list-of-cases` returns every assigned case in one response, so
+ * the list paginates in memory rather than per request.
+ */
+export const CASES_PAGE_SIZE = 50;
+
+// No ListOfCasesRequest: the endpoint takes no body and no paging parameters —
+// it returns every assigned case, and the list pages and searches in memory.
+
+/**
+ * "2026-09-22T10:08:52" → "Today 10:08 AM", "Yesterday 4:30 PM", or
+ * "22 Sep 2026" for anything older.
+ *
+ * Relative to the *viewer's* today, so this must only run on the client — a
+ * server render would bake in the server's date and mismatch on hydration.
+ * Returns "" for a blank or unparseable value so the caller can omit the line.
+ */
+export function formatUpdatedAt(value: string): string {
+	if (!value) return "";
+
+	// The API sends local time with no zone; `new Date` reads a bare
+	// "YYYY-MM-DDTHH:mm:ss" as local, which is what we want. get-remarks
+	// separates with a space, which Safari rejects — normalise to a T.
+	const date = new Date(value.replace(" ", "T"));
+	if (Number.isNaN(date.getTime())) return "";
+
+	// en-MY renders "am"/"pm" lowercase; uppercased to match the rest of the UI.
+	const time = date
+		.toLocaleTimeString("en-MY", {
+			hour: "numeric",
+			minute: "2-digit",
+			hour12: true,
+		})
+		.toUpperCase();
+
+	// Compared by calendar day rather than elapsed hours: 11pm and 1am are
+	// "Yesterday" and "Today", not both "2 hours ago".
+	const startOfToday = new Date();
+	startOfToday.setHours(0, 0, 0, 0);
+	const startOfDate = new Date(date);
+	startOfDate.setHours(0, 0, 0, 0);
+
+	const dayDiff = Math.round(
+		(startOfToday.getTime() - startOfDate.getTime()) / 86_400_000,
+	);
+
+	if (dayDiff === 0) return `Today ${time}`;
+	if (dayDiff === 1) return `Yesterday ${time}`;
+
+	return date.toLocaleDateString("en-MY", {
+		day: "numeric",
+		month: "short",
+		year: "numeric",
+	});
+}
+
+/**
+ * Paged response of `list-of-cases`.
+ *
+ * Rows come wrapped with the paging figures, so the client can render a page
+ * count without fetching every page.
+ */
+export type ListOfCasesResponse = {
+	PAGE: number;
+	PAGE_SIZE: number;
+	/** Total matching cases across all pages. */
+	TOTAL_ROWS: number;
+	TOTAL_PAGES: number;
+	ROWS: CasesByCollectorResponse[];
+};
+
+/**
+ * Wire shape of /service-loa-angkasa/query/admin/loanlist/{nric}.
+ *
+ * Every loan the customer holds. Carries no account number, so a row cannot be
+ * tied back to a specific case — which is why this feeds Application History
+ * (all loans) rather than the per-case Overview.
+ */
+export type LoanListResponse = {
+	loanAmount: number | null;
+	/** Disbursement date, "YYYY-MM-DD". */
+	referralCode: string | null;
+	/** Loan number. */
+	keyId: string | null;
+	/** Status, e.g. "DISBURSED". */
+	additionalRemarks: string | null;
+	lendingEntity: string | null;
+	tenure: number | null;
+	productId: string | null;
+	userObj: {
+		name: string | null;
+		identificationNumber: string | null;
+		mobileNumber: string | null;
+	} | null;
+};
+
+/** One Application History row. */
+export type LoanApplicationRow = {
+	/** `productId` — unique per loan, used as the React key. */
+	id: string;
+	date: string;
+	loanNo: string;
+	amount: number;
+	status: string;
+	entity: string;
+	nric: string;
+	name: string;
+};
+
+/**
+ * Request for /service-collection/collection/query/manual-payment/search.
+ *
+ * `dno` scopes the result to one loan; `ic` and `name` are sent empty.
+ */
+export type ManualPaymentSearchRequest = {
+	entity: string;
+	dno: string;
+	ic: string;
+	name: string;
+};
+
+/**
+ * Manual payments recorded against one loan.
+ *
+ * The whole payload is null — not an empty object — when the loan has never
+ * been paid manually, so callers must optional-chain into it.
+ */
+export type ManualPaymentSearchResponse = {
+	records: { rowId: number; dno: string; amountPaid: number }[];
+	/** Sum across `records`, already scoped to the requested dno. */
+	totalAmountPaid: number | null;
+} | null;
+
+/**
+ * Wire shape of /service-loa-angkasa/disb/query/admin/schedule/{dno}?blCode=.
+ *
+ * One row per installment — 120 rows for a 120-month loan. Unlike the other
+ * loan endpoints this one takes the D_NO directly, not a productId.
+ */
+export type AmortisationScheduleResponse = {
+	installmentNumb: number;
+	/** Epoch milliseconds. */
+	instDate: number | null;
+	openingOsPrincipal: number | null;
+	monthlyInst: number | null;
+	interest: number | null;
+	principal: number | null;
+	closingOsPrincipal: number | null;
+	osInterest: number | null;
+	cumulativeInterest: number | null;
+};
+
+/** One installment row, formatted for display. */
+export type AmortisationRowLive = {
+	/** Installment number — unique within a schedule. */
+	no: number;
+	date: string;
+	openingPrincipal: number;
+	monthlyInstallment: number;
+	interest: number;
+	principal: number;
+	closingPrincipal: number;
+	cumulativeInterest: number;
+};
+
+/** One row of the Loan Overview tab — a loan the customer holds. */
+export type LoanOverviewEntry = {
+	/** D_NO, unique per loan. */
+	dno: string;
+	loanNo: string;
+	blCode: string;
+	entity: string;
+	loanAmount: number;
+	disbursedDate: string;
+	startDate: string;
+	endDate: string;
+	tenure: number | null;
+	status: string;
+	/** Null while loading or if the payment lookup failed. */
+	totalManualPayment: number | null;
+};
+
+/**
+ * Wire shape of /service-loa-angkasa/query/admin/details/{productId}.
+ *
+ * Keyed by `productId` from loanlist — a D_NO is rejected with
+ * `INVALID_LOAN_ID`. Richest of the three loan sources: it alone carries
+ * tenure, purpose, salary and the borrower's residential address.
+ *
+ * Note the mixed date formats: `submissionDate` is epoch milliseconds while
+ * `disbursedDate` is an ISO string, in the same response.
+ */
+export type LoanDetailsResponse = {
+	loanId: string | null;
+	/** Epoch milliseconds. */
+	submissionDate: number | null;
+	/** Agent code, e.g. "S2" — not a date, unlike loanlist's field of this name. */
+	referralCode: string | null;
+	loanAmount: number | null;
+	tenure: number | null;
+	purpose: string | null;
+	status: string | null;
+	offeredAmount: number | null;
+	/** Fraction, e.g. 0.0999. */
+	offeredRates: number | null;
+	offeredTenure: number | null;
+	monthlyRepaymentAmt: number | null;
+	processingFees: number | null;
+	adminFees: number | null;
+	collectionFees: number | null;
+	disbursedAmount: number | null;
+	/** ISO string. */
+	disbursedDate: string | null;
+	rpymyStDt: string | null;
+	rpymyEndDt: string | null;
+	userAngkasa: {
+		name: string | null;
+		identificationNumber: string | null;
+		mobileNumber: string | null;
+		existingEmail: string | null;
+		gender: string | null;
+	} | null;
+	/** The borrower's home address — distinct from the employer's. */
+	userAddressAngkasa: {
+		address: string | null;
+		city: string | null;
+		state: string | null;
+		postcode: string | null;
+		country: string | null;
+	} | null;
+	/**
+	 * Base64-encoded JSON of the AppSheet application form, or null.
+	 * Decoded by `decodeCustomerInfo` into the Customer Info tab's sections.
+	 */
+	otherInformation: string | null;
+	usrEmplyAngkasa: {
+		employerName: string | null;
+		/** Job title, despite the name. */
+		typeOfBusiness: string | null;
+		lengthOfService: string | null;
+		address: string | null;
+		city: string | null;
+		state: string | null;
+		postcode: string | null;
+		/** ISO string. */
+		emplyStDate: string | null;
+		retirementAge: number | null;
+		salary: number | null;
+		existingDeduction: number | null;
+		grade: string | null;
+	} | null;
+};
+
+/**
+ * One Customer Info section, decoded from `details.otherInformation`.
+ *
+ * That field is base64-encoded JSON holding ~107 flat keys from the AppSheet
+ * application form, split into pages by `"PAGE 1"`…`"PAGE 7"` marker keys.
+ * Null on most loans — 1 of 11 sampled had content.
+ */
+export type CustomerInfoSection = {
+	key: string;
+	title: string;
+	fields: DetailField[];
+};
+
+/** A labelled field in one of the detail sections. */
+export type DetailField = {
+	label: string;
+	value: string;
+};
+
+/** The four Application History sections, each already formatted for display. */
+export type LoanDetailSectionData = {
+	requestInfo: DetailField[];
+	approvedLoan: DetailField[];
+	borrower: DetailField[];
+	employment: DetailField[];
+	/** Customer Info tab — empty when the loan has no AppSheet form attached. */
+	customerInfo: CustomerInfoSection[];
+};
+
+/**
+ * Request for /service-dashboard/search/webjp.
+ *
+ * `filter` holds the customer's NRIC. Filtering by D_NO instead returns ~100
+ * loose matches, so callers filter by NRIC and pick the loan whose `loan_id`
+ * equals the case's D_NO.
+ */
+export type LoanSearchRequest = {
+	filter: string[];
+};
+
+/** The subset of an Elasticsearch loan hit that the detail view reads. */
+export type LoanSearchSource = {
+	/** Equals the case's D_NO. */
+	loan_id: string;
+	key_id: string;
+	/** Lending entity, e.g. "JP". */
+	source: string | null;
+	/** BL code. */
+	channel: string | null;
+	status: string | null;
+	loan_amount: number | null;
+	offered_amount: number | null;
+	disbursed_amount: number | null;
+	/** Fraction, e.g. 0.0999 for 9.99%. */
+	offered_rates: number | null;
+	offered_tenure: number | null;
+	mth_repayment: number | null;
+	disbursed_date: string | null;
+	repayment_start_date: string | null;
+	repayment_end_date: string | null;
+	settlement_date: string | null;
+	additional_remarks: string | null;
+	/** Free-text remarks; sometimes carries payment totals. */
+	policy_01: string | null;
+	userAngkasa: {
+		name: string | null;
+		mobileNumber: string | null;
+		identificationNumber: string | null;
+		existingEmail: string | null;
+	} | null;
+	address: {
+		ADDRESS: string | null;
+		CITY: string | null;
+		STATE: string | null;
+		POSTCODE: string | null;
+	} | null;
+};
+
+/** Elasticsearch envelope returned by /search/webjp. */
+export type LoanSearchResponse = {
+	hits: {
+		total: { value: number };
+		hits: { _source: LoanSearchSource }[];
+	};
+};
+
+/**
+ * One case's loan, as the detail header and Overview tab render it.
+ *
+ * Money figures the search index doesn't carry (outstanding, settled, last
+ * payment, next promise) are deliberately absent — the view shows zero for
+ * those until an endpoint provides them.
+ */
+export type CaseDetail = {
+	/** D_NO. */
+	accountNo: string;
+	name: string;
+	nric: string;
+	phone: string;
+	/** Null when the index has no email — it currently never does. */
+	email: string | null;
+	address: string;
+	/** Raw status, e.g. "STOP PAYMENT - RETIRED". */
+	status: string;
+	entity: string;
+	loanAmount: number;
+	disbursedAmount: number;
+	monthlyRepayment: number;
+	/** Already a percentage, e.g. 9.99. */
+	interestRate: number | null;
+	tenureMonths: number | null;
+	blCode: string;
+	disbursedDate: string;
+	repaymentStartDate: string;
+	repaymentEndDate: string;
+	remarks: string;
+};
+
+/**
+ * A case as the accounts list renders it.
+ *
+ * Deliberately narrower than `Account`: that type also covers the detail pane,
+ * which this endpoint doesn't populate.
+ */
+export type AssignedCase = {
+	/**
+	 * `ROW_ID` as a string — unique, unlike D_NO, which repeats across rows.
+	 * Falls back to `D_NO#index` only on a payload without ROW_ID.
+	 */
+	id: string;
+	name: string;
+	accountNo: string;
+	nric: string;
+	entity: string;
+	/** Pre-formatted, e.g. "Ageing since Dec 2021". */
+	agingMonth: string;
+	/**
+	 * Raw "YYYY-MM-DDTHH:mm:ss" from the API, kept unparsed: it is only ever
+	 * compared, and that format sorts correctly as a string.
+	 */
+	updatedAt: string;
+	/** Null when the case has never been called. */
+	callOutcome: string | null;
+	/** Remark chip, e.g. "PROMISE". Null when the case carries none. */
+	remark: string | null;
+	/** Why the account fell into collections; null when unset. */
+	reason: string | null;
+	/** How it is failing, e.g. "STOP PAYMENT"; null when unset. */
+	acctType: string | null;
+	/** Numbers on record, as the call picker offers them. */
+	mobileNumbers: string[];
+	/** Outstanding balance; null when the endpoint carries no figure. */
+	outstanding: number | null;
+	/**
+	 * Primary key of the collection row, required to write an update against it.
+	 * Null only on a payload that predates the paged response.
+	 */
+	rowId: number | null;
+};
+
+/** Activity types the add-update endpoint accepts, per `type` in the body. */
+export type AddUpdateType = "PROMISE" | "CALL" | "PAYMENT" | "FOLLOW_UP";
+
+/** `ActivityKind` (UI vocabulary) → the wire's `type`. */
+export const ADD_UPDATE_TYPES: Record<ActivityKind, AddUpdateType | null> = {
+	promise: "PROMISE",
+	call: "CALL",
+	payment: "PAYMENT",
+	remark: "FOLLOW_UP",
+	// Retired from the picker; kept so the timeline can still render old rows.
+	note: null,
+};
+
+/**
+ * An outcome as the wire names it, paired with what the officer reads.
+ *
+ * The backend stores the short code; the UI never shows it, so the two travel
+ * together rather than being mapped at the call site.
+ */
+export type OutcomeOption = {
+	code: string;
+	label: string;
+};
+
+/** Outcomes for a logged call — `outcome` when type is CALL. */
+export const CALL_OUTCOMES: OutcomeOption[] = [
+	{ code: "PTP", label: "Promise To Pay" },
+	{ code: "BP", label: "Broken Promise" },
+	{ code: "PLM", label: "Paid Last Month" },
+	{ code: "RNA", label: "Ringing No Answer" },
+	{ code: "UTC", label: "Untraceable" },
+	{ code: "HTG", label: "Hard To Get" },
+	{ code: "NIS", label: "Not In Service" },
+];
+
+/** How a payment settles the account — `outcome` when type is PAYMENT. */
+export const PAYMENT_OUTCOMES: OutcomeOption[] = [
+	{ code: "PS", label: "Partial Settlement" },
+	{ code: "FS", label: "Full Settlement" },
+	{ code: "SETTLE", label: "Paid Full Settlement" },
+	{ code: "NA", label: "Already Paid All Arrears" },
+	{ code: "PAID", label: "Paid Any Amount for the Current Month" },
+	{ code: "MDI", label: "Malaysian Department of Insolvency" },
+];
+
+/**
+ * Body of /collection/modify/case/add-update.
+ *
+ * One shape for all four types — the backend reads only the fields its `type`
+ * calls for, so the rest are omitted rather than sent null.
+ */
+export type AddUpdateRequest = {
+	rowId: number;
+	type: AddUpdateType;
+	/** PROMISE and PAYMENT only. */
+	amount?: number;
+	/** CALL and PAYMENT only — the short code, e.g. "PTP". */
+	outcome?: string;
+	/** PROMISE only, "yyyy-MM-dd". */
+	promiseBy?: string;
+	/** PAYMENT only, "yyyy-MM-dd". */
+	paymentDate?: string;
+	/** FOLLOW_UP only, "yyyy-MM-dd". */
+	followUpOn?: string;
+	notes?: string;
+};
+
+/**
+ * Response of /collection/modify/case/add-update.
+ *
+ * Which fields come back depends on `TYPE`, so everything past the first three
+ * is optional.
+ */
+export type AddUpdateResponse = {
+	ROW_ID: number;
+	TYPE: AddUpdateType;
+	UPDATED_BY: string;
+	NOTES?: string | null;
+	RECENT_CALL_OUTCOME?: string;
+	RECENT_CALL_OUTCOME_DESC?: string | null;
+	PROMISE_AMOUNT?: number;
+	PROMISE_BY?: string;
+	AMOUNT?: number;
+	PAYMENT_DATE?: string;
+	FOLLOW_UP_ON?: string;
+};
+
+/** Body of /collection/query/dashboard/list-of-remarks. */
+export type GetRemarksRequest = {
+	rowId: number;
+};
+
+/** Body of /collection/query/dashboard/customer-info. */
+export type CustomerInfoRequest = {
+	entity: string;
+	dNo: string;
+};
+
+/** Body of /collection/query/dashboard/total-settlement. */
+export type TotalSettlementRequest = {
+	entity: string;
+	dNo: string;
+};
+
+/**
+ * Response of /collection/query/dashboard/total-settlement.
+ *
+ * What the customer would pay to close the account, and the deduction window
+ * it is calculated over.
+ */
+export type TotalSettlementResponse = {
+	ENTITY: string;
+	D_NO: string;
+	/** First deduction month in the window, "YYYY-MM". */
+	DEDUCTION_MTH: string | null;
+	/** Last month in the window, "YYYY-MM". */
+	END_MONTH: string | null;
+	SETTLEMENT_AMOUNT: number | null;
+};
+
+/** Settlement figure as the Overview tab renders it. */
+export type Settlement = {
+	amount: number | null;
+	deductionMonth: string | null;
+	endMonth: string | null;
+};
+
+/**
+ * Response of /collection/query/dashboard/customer-info.
+ *
+ * Three independent blocks, any of which can be null when the case has no
+ * record of that kind. Replaces the base64 AppSheet form that Customer Info
+ * used to decode — this is structured, and present far more often.
+ */
+export type CustomerInfoResponse = {
+	ENTITY: string;
+	D_NO: string;
+	ADDRESS: {
+		ADDRESS: string | null;
+		CITY: string | null;
+		STATE: string | null;
+		POSTCODE: string | null;
+		COUNTRY: string | null;
+		HOME_PHONE: string | null;
+	} | null;
+	EMPLOYMENT: {
+		EMPLOYMENT_TYPE: string | null;
+		EMPLOYER_NAME: string | null;
+		JOB: string | null;
+		JOB_CLASSIFICATION: string | null;
+		ADDRESS: string | null;
+		CITY: string | null;
+		STATE: string | null;
+		POSTCODE: string | null;
+		COUNTRY: string | null;
+		OFFICE_NUMBER: string | null;
+		JABATAN: string | null;
+		UNIT: string | null;
+		BAHAGIAN: string | null;
+		EMPLOYMENT_START_DATE: string | null;
+		RETIREMENT_AGE: number | string | null;
+		PENCEN_KWSP: string | null;
+		SALARY: number | string | null;
+		EXISTING_DEDUCTION: number | string | null;
+		LENGTH_OF_SERVICE: string | null;
+		EMPLOYER_CODE: string | null;
+		EMPLOYEE_CODE: string | null;
+		ADDITIONAL_INCOME_SOURCE: string | null;
+		ADDITIONAL_INCOME: number | string | null;
+		GRADE: string | null;
+	} | null;
+	/** Next of kin. */
+	WARIS: {
+		ID_NUMBER: string | null;
+		NAME: string | null;
+		MOBILE_NUMBER: string | null;
+		RELATIONSHIP: string | null;
+		EMAIL: string | null;
+		EMPLOYER: string | null;
+		EMPLOYER_ADDRESS: string | null;
+		EMPLOYER_CITY: string | null;
+		EMPLOYER_POSCODE: string | null;
+		EMPLOYER_STATE: string | null;
+		OFFICE_NUMBER: string | null;
+		JOB: string | null;
+		SALARY: number | string | null;
+		START_WORK_DATE: string | null;
+		WORK_DURATION: string | null;
+	} | null;
+};
+
+/**
+ * Body of /collection/modify/assign-case/update, as this feature uses it.
+ *
+ * The endpoint accepts more fields (officer, reason, acct type), but the home
+ * feature only ever adds a phone number — editing the rest belongs to the
+ * Assign Case page. Deliberately not imported from `features/assign-case`:
+ * features never depend on each other.
+ *
+ * The array REPLACES what is stored rather than appending, so callers send the
+ * complete list.
+ */
+export type SaveMobileNumbersRequest = {
+	rowId: number;
+	mobileNumbers: string[];
+};
+
+/**
+ * Partial update of a case's classification — the two chips by the name.
+ *
+ * Only the field being changed is sent: the endpoint leaves omitted fields
+ * alone, so including both would let a stale value overwrite one set
+ * elsewhere.
+ */
+export type SaveCaseClassificationRequest = {
+	rowId: number;
+	/** OCCPN_GROUP — why the account fell into collections. */
+	reason?: string;
+	/** ACCT_TYPE — how it is failing. */
+	acctType?: string;
+};
+
+/**
+ * Values the two chips can be set to, from assign-case/options.
+ *
+ * Fetched by the home feature rather than imported from features/assign-case:
+ * features never depend on one another, so the shared endpoint is called twice
+ * with its own narrow type each time.
+ */
+export type CaseClassificationOptions = {
+	reasons: string[];
+	acctTypes: string[];
+};
+
+/** Wire shape of assign-case/options, narrowed to what the chips need. */
+export type AssignCaseOptionsResponse = {
+	REASONS: string[] | null;
+	ACCT_TYPES: string[] | null;
+};
+
+/**
+ * One logged activity, as `get-remarks` returns it.
+ *
+ * Note `CALL_REMARKS` is an array here, unlike `list-of-cases`, where the same
+ * key carries a single summary string.
+ */
+export type CallRemarkResponse = {
+	/** When it was logged, "YYYY-MM-DD HH:mm:ss" — note the space, not a T. */
+	at: string;
+	/** Officer id. */
+	by: string;
+	/** The promise/payment/follow-up date the entry carries, "YYYY-MM-DD". */
+	date: string | null;
+	note: string | null;
+	type: AddUpdateType;
+	amount: number | null;
+	/** Short outcome code for CALL and PAYMENT, e.g. "PTP". */
+	outcome: string | null;
+};
+
+/**
+ * Response of /collection/query/dashboard/list-of-remarks.
+ *
+ * The case's current promise/follow-up state plus the full activity log.
+ */
+export type GetRemarksResponse = {
+	ROW_ID: number;
+	OFFICER_ID: string | null;
+	ENTITY: string;
+	D_NO: string;
+	CUST_NAME: string;
+	PROMISE_AMOUNT: number | null;
+	PROMISE_BY: string | null;
+	PROMISE_FULFILLED: boolean | null;
+	RECENT_CALL_OUTCOME: string | null;
+	RECENT_CALL_OUTCOME_DESC: string | null;
+	FOLLOW_UP_ON: string | null;
+	/**
+	 * Collapses to a bare object when the case has exactly one remark, so this
+	 * is not always the array it looks like — see `toArray` in api.ts.
+	 */
+	/**
+	 * The activity log. Empty comes back as `{}`, not `[]`, so anything that is
+	 * not an array means "no remarks".
+	 */
+	CALL_REMARKS: CallRemarkResponse[] | Record<string, never> | null;
+};
+
+/** The wire's `type` → the UI's `ActivityKind`. Inverse of ADD_UPDATE_TYPES. */
+export const ACTIVITY_KINDS: Record<AddUpdateType, ActivityKind> = {
+	PROMISE: "promise",
+	CALL: "call",
+	PAYMENT: "payment",
+	FOLLOW_UP: "remark",
+};
+
+/** Heading per activity kind, matching the Add Update drawer's wording. */
+export const ACTIVITY_TITLES: Record<ActivityKind, string> = {
+	promise: "Promise Added",
+	call: "Phone Call",
+	payment: "Payment Received",
+	// FOLLOW_UP on the wire — titled as the officer would say it, not as the
+	// kind is named internally.
+	remark: "Follow up",
+	note: "Note Added",
+};
+
+/**
+ * Chip label per `CALL_REMARKS` value — the list shows the wire's update type,
+ * which reads as a shouty constant otherwise.
+ */
+export const REMARK_LABELS: Record<string, string> = {
+	PROMISE: "Promised",
+	CALL: "Called",
+	PAYMENT: "Paid",
+	FOLLOW_UP: "Follow up",
+};
+
+/** The chip's text: a known code's label, or the raw value if unrecognised. */
+export function remarkLabel(remark: string): string {
+	return REMARK_LABELS[remark] ?? remark;
+}
+
+export type StatCard = {
+	key: string;
+	label: string;
+	value: string;
+	caption: string;
+	/** Accent color for the leading icon chip. */
+	tone: "blue" | "amber" | "emerald" | "violet";
+	icon: "assigned" | "outstanding" | "settled" | "promises";
+};
+
+/**
+ * Card definitions — labels, icons and tones. Values are placeholders overridden
+ * by the live API; a card whose call fails shows zero rather than a made-up
+ * figure, so nothing on screen is ever invented.
+ */
+export const stats: StatCard[] = [
+	{
+		key: "assigned",
+		label: "Total Assigned",
+		value: "0",
+		caption: "Accounts",
+		tone: "blue",
+		icon: "assigned",
+	},
+	{
+		key: "outstanding",
+		label: "Total Outstanding",
+		value: formatRM(0),
+		caption: "Across all accounts",
+		tone: "amber",
+		icon: "outstanding",
+	},
+	{
+		key: "settled",
+		label: "Total Settled",
+		// Zero until an endpoint provides it — a placeholder figure here would
+		// read as real data.
+		value: formatRM(0),
+		caption: "This month",
+		tone: "emerald",
+		icon: "settled",
+	},
+	{
+		key: "promises",
+		label: "Total Promises",
+		// Zero until an endpoint provides it — see "settled" above.
+		value: formatRM(0),
+		caption: "Upcoming",
+		tone: "violet",
+		icon: "promises",
+	},
+];

@@ -1,3 +1,5 @@
+process.title = 'RECOVERY_APP';
+
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
