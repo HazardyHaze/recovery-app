@@ -257,7 +257,7 @@ export function AssignCaseTable({
 					className="ml-auto"
 					columns={COLUMNS.filter((column) => column.key !== "action")}
 					hidden={hidden}
-					onApply={setHidden}
+					onChange={setHidden}
 					onReset={resetColumns}
 				/>
 			</div>

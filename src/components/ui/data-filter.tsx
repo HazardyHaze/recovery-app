@@ -111,7 +111,7 @@ export function DataFilter<T>({
 						disabled={count === 0}
 						onClick={() => onChange({})}
 					>
-						Reset
+						Clear all
 					</Button>
 				</div>
 

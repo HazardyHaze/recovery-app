@@ -1,19 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AccountList } from "@/features/home/components/account-list";
 import { AccountDetail } from "@/features/home/components/account-detail";
 import { StatCards } from "@/features/home/components/stat-cards";
 import {
 	CASES_PAGE_SIZE,
-	formatCompactRM,
 	type AssignedCase,
 	type AssignedTotals,
 	type CaseClassificationOptions,
-	type StatPart,
+	type PromiseTotals,
 } from "@/features/home/data";
 import { useCaseDetail } from "@/features/home/use-case-detail";
-import { ACCOUNT_FILTER_COLUMNS } from "@/features/home/filters";
+import { buildHomeStatOverrides } from "@/features/home/stat-overrides";
+import { accountFilterColumns } from "@/features/home/filters";
 import {
 	applyFilters,
 	EMPTY_FILTERS,
@@ -25,6 +25,10 @@ type DashboardProps = {
 	assignedTotals?: AssignedTotals;
 	/** Outstanding balance and how many cases carry one; undefined if the call failed. */
 	outstanding?: { total: number; caseCount: number };
+	/** Confirmed manual payments on the caller's cases; undefined if the call failed. */
+	totalPaid?: number;
+	/** Promised amount still awaited (PTP cases); undefined if the call failed. */
+	promises?: PromiseTotals;
 	/** Every assigned case, or null when the call failed. */
 	cases: AssignedCase[] | null;
 	/** Values the classification chips offer; empty lists leave them read-only. */
@@ -34,6 +38,8 @@ type DashboardProps = {
 export function Dashboard({
 	assignedTotals,
 	outstanding,
+	totalPaid,
+	promises,
 	cases,
 	classificationOptions,
 }: DashboardProps) {
@@ -67,7 +73,10 @@ export function Dashboard({
 
 	// Field filters narrow further — search and filters compose rather than
 	// override, so a term inside a filtered set behaves as expected.
-	const matches = applyFilters(searched, filters, ACCOUNT_FILTER_COLUMNS);
+	// Officer joins the set only when the cases span several collectors —
+	// i.e. for admins. Passed to the list too, so panel and filtering agree.
+	const filterColumns = useMemo(() => accountFilterColumns(rows ?? []), [rows]);
+	const matches = applyFilters(searched, filters, filterColumns);
 
 	const total = matches.length;
 	const pageCount = Math.max(1, Math.ceil(total / CASES_PAGE_SIZE));
@@ -90,6 +99,8 @@ export function Dashboard({
 		loanOverview,
 		customerInfo,
 		settlement,
+		figures,
+		figuresLoading,
 		isLoading,
 	} =
 		useCaseDetail(
@@ -98,29 +109,13 @@ export function Dashboard({
 			selectedCase?.entity,
 		);
 
-	// Only keys present here override their card; a failed call leaves its
-	// placeholder rather than blanking the row.
-	const statOverrides: Record<
-		string,
-		{ value: string; caption?: string; parts?: StatPart[] }
-	> = {};
-	if (assignedTotals) {
-		statOverrides.assigned = {
-			// `value` is the fallback for anything rendering a single figure; the
-			// card itself prefers `parts`.
-			value: assignedTotals.accounts.toLocaleString(),
-			parts: [
-				{ label: "Accounts", value: assignedTotals.accounts.toLocaleString() },
-				{ label: "Unique IC", value: assignedTotals.uniqueIc.toLocaleString() },
-			],
-		};
-	}
-	if (outstanding) {
-		statOverrides.outstanding = {
-			value: formatCompactRM(outstanding.total),
-			caption: `Across ${outstanding.caseCount.toLocaleString()} accounts`,
-		};
-	}
+	// Shared with Home (Temporary), so the cards read the same on both.
+	const statOverrides = buildHomeStatOverrides({
+		assignedTotals,
+		outstanding,
+		totalPaid,
+		promises,
+	});
 
 	return (
 		// The shell bounds its content area to the viewport, so flex-1 here
@@ -161,6 +156,7 @@ export function Dashboard({
 						// Unfiltered, so the dropdowns keep offering every value in the
 						// caseload rather than narrowing as filters are added.
 						allCases={rows ?? []}
+						filterColumns={filterColumns}
 					/>
 				</div>
 				<div className="min-h-125 lg:col-span-3 lg:min-h-0 lg:overflow-auto">
@@ -171,6 +167,8 @@ export function Dashboard({
 						loanOverview={loanOverview}
 						customerInfo={customerInfo}
 						settlement={settlement}
+						figures={figures}
+						figuresLoading={figuresLoading}
 						isLoading={isLoading}
 						hasSelection={Boolean(selectedCase)}
 						rowId={selectedCase?.rowId}

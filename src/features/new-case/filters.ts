@@ -20,7 +20,7 @@ import type { NewCase } from "@/features/new-case/data";
 export const FILTERABLE_COLUMNS: FilterColumn<NewCase>[] = [
 	{ key: "entity", label: "Entity", accessor: (r) => r.entity },
 	{ key: "aging", label: "Aging Since", accessor: (r) => r.agingMonth },
-	{ key: "assignedTo", label: "Assigned To", accessor: (r) => r.officerId },
+	{ key: "assignedTo", label: "Assigned To", accessor: (r) => r.officerName },
 	{
 		// The long description when the payload carries one, so the dropdown reads
 		// "Promise To Pay" rather than "PTP" — but keyed off whichever is present,

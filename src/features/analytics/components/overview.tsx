@@ -25,7 +25,7 @@ export function Overview({ analytics }: OverviewProps) {
 					/>
 				</div>
 				<ProgressCard weekly={analytics?.weekly} />
-				<CallsPerOfficer officers={analytics?.callsPerOfficer ?? []} />
+				<CallsPerOfficer data={analytics?.callsPerOfficer} />
 			</div>
 			{/* null rather than [] when the fetch failed, so the table can tell
 			    "could not load" from "no calls yet". */}

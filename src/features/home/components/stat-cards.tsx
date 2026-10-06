@@ -12,7 +12,7 @@ import { stats, type StatCard, type StatPart } from "@/features/home/data";
 const ICONS: Record<StatCard["icon"], LucideIcon> = {
 	assigned: Briefcase,
 	outstanding: CircleDollarSign,
-	settled: TrendingUp,
+	paid: TrendingUp,
 	promises: CalendarCheck,
 };
 

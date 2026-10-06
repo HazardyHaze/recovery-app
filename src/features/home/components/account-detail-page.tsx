@@ -57,6 +57,8 @@ export function AccountDetailPage({
 		loanOverview,
 		customerInfo,
 		settlement,
+		figures,
+		figuresLoading,
 		isLoading,
 	} = useCaseDetail(nric, accountNo, entity);
 
@@ -71,6 +73,11 @@ export function AccountDetailPage({
 		acctType: acctType ?? null,
 	});
 
+	// The list as last saved from the call picker — null until a number is
+	// added or deleted, so the route's numbers apply until then. Kept here
+	// because there is no list beside this page to patch.
+	const [savedNumbers, setSavedNumbers] = useState<string[] | null>(null);
+
 	return (
 		<AccountDetail
 			detail={detail}
@@ -79,6 +86,8 @@ export function AccountDetailPage({
 			loanOverview={loanOverview}
 			customerInfo={customerInfo}
 			settlement={settlement}
+			figures={figures}
+			figuresLoading={figuresLoading}
 			isLoading={isLoading}
 			// Always true here: arriving at this URL *is* the selection, so the pane
 			// should never render its "pick a case" prompt.
@@ -90,19 +99,20 @@ export function AccountDetailPage({
 			onClassificationChange={(patch) =>
 				setClassification((current) => ({ ...current, ...patch }))
 			}
-			// The numbers and remark callbacks exist on /home to keep the account
-			// list in step. There is no list beside this page, so the pane owning
-			// its own state after a write is all that is needed.
-			//
-			// Falls back to the loan record's single number when the route could
-			// not resolve the case — one number still beats an empty picker.
+			// Once the picker has saved a change, its list is what's on record —
+			// even an empty one, after the last number is deleted. Before that,
+			// the route's numbers, falling back to the loan record's single number
+			// when the route could not resolve the case: one number still beats
+			// an empty picker.
 			mobileNumbers={
-				mobileNumbers?.length
+				savedNumbers ??
+				(mobileNumbers?.length
 					? mobileNumbers
 					: detail?.phone
 						? [detail.phone]
-						: []
+						: [])
 			}
+			onNumbersChange={setSavedNumbers}
 		/>
 	);
 }

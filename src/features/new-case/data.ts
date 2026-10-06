@@ -23,6 +23,8 @@
 export type ListOfCasesRow = {
 	/** Collector the case is assigned to. */
 	OFFICER_ID: string;
+	/** Collector's display name; null when collector_user has no match. */
+	OFFICER_NAME?: string | null;
 	ENTITY: string;
 	/** Account number. Not unique — a customer can hold several. */
 	D_NO: string;
@@ -89,6 +91,8 @@ export type NewCase = {
 	/** Null when the payload carried no ROW_ID. */
 	rowId: number | null;
 	officerId: string;
+	/** What the table shows for the collector: their name, else their id. */
+	officerName: string;
 	entity: string;
 	accountNo: string;
 	nric: string;

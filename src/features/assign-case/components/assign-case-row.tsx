@@ -12,13 +12,12 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { CollectorAvatar } from "@/components/ui/collector-avatar";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { updateAssignCase } from "@/features/assign-case/api";
 import {
 	formatRM,
-	initials,
 	type AssignCase,
 	type AssignCaseOptions,
 	type AssignCaseUpdateRequest,
@@ -29,27 +28,6 @@ const UNSET = "__unset__";
 
 /** Shown wherever the API carries no value. */
 const NONE = "None";
-
-/**
- * Avatar tints, picked by hashing the officer id so one collector keeps the
- * same colour across every row and page.
- */
-const AVATAR_TONES = [
-	"bg-blue-500/15 text-blue-600 dark:text-blue-400",
-	"bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
-	"bg-amber-500/15 text-amber-600 dark:text-amber-400",
-	"bg-violet-500/15 text-violet-600 dark:text-violet-400",
-	"bg-rose-500/15 text-rose-600 dark:text-rose-400",
-	"bg-cyan-500/15 text-cyan-600 dark:text-cyan-400",
-];
-
-function toneFor(key: string): string {
-	let hash = 0;
-	for (let i = 0; i < key.length; i++) {
-		hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
-	}
-	return AVATAR_TONES[hash % AVATAR_TONES.length];
-}
 
 /** Renders a value, or a muted "None" when the API carries nothing. */
 function orNone(value: string | null | undefined) {
@@ -71,11 +49,7 @@ function moneyOrNone(value: number | null) {
 function CollectorOption({ name, id }: { name: string; id: string }) {
 	return (
 		<span className="flex items-center gap-2">
-			<Avatar className="size-5 shrink-0">
-				<AvatarFallback className={cn("text-[0.625rem]", toneFor(id))}>
-					{initials(name)}
-				</AvatarFallback>
-			</Avatar>
+			<CollectorAvatar id={id} name={name} />
 			<span className="truncate">{name}</span>
 		</span>
 	);
@@ -344,12 +318,14 @@ export function AssignCaseRow({
 		officeNumbers: draft.officeNumbers ?? row.officeNumbers,
 	};
 
+	// The row's own OFFICER_NAME covers a collector missing from the options
+	// list, so the stored assignee still shows by name.
 	const renderCollector = (officerId: string) => (
 		<CollectorOption
 			id={officerId}
 			name={
 				options.collectors.find((c) => c.officerId === officerId)?.name ??
-				officerId
+				(officerId === row.officerId ? row.officerName : officerId)
 			}
 		/>
 	);
@@ -383,7 +359,19 @@ export function AssignCaseRow({
 		),
 		customer: (
 			<TableCell className="max-w-56">
-				<p className="truncate">{row.name}</p>
+				{/* The collector's badge beside the customer, so whose case it is
+				    reads at a glance; reflects the staged pick before save. */}
+				<span className="flex min-w-0 items-center gap-2">
+					<CollectorAvatar
+						id={shown.officerId}
+						name={
+							options.collectors.find((c) => c.officerId === shown.officerId)
+								?.name ??
+							(shown.officerId === row.officerId ? row.officerName : null)
+						}
+					/>
+					<span className="truncate">{row.name}</span>
+				</span>
 			</TableCell>
 		),
 		ic: <TableCell className="tabular-nums">{row.nric}</TableCell>,

@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useSession } from "next-auth/react";
-import { Phone, PhoneCall } from "lucide-react";
+import { Phone, PhoneCall, Trash2 } from "lucide-react";
 import { saveMobileNumbers } from "@/features/home/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,7 +30,7 @@ type CallNumberPickerProps = {
 	rowId?: number | null;
 	/** Receives the number to dial. */
 	onCall: (phoneNumber: string) => void;
-	/** The case's new number list, once a typed number has been saved. */
+	/** The case's new number list, once a number has been added or deleted. */
 	onNumbersChange?: (numbers: string[]) => void;
 };
 
@@ -59,7 +59,38 @@ export function CallNumberPicker({
 	const [selected, setSelected] = useState(numbers[0] ?? OTHER);
 	const [other, setOther] = useState("");
 	const [saving, setSaving] = useState(false);
+	// The number awaiting a confirm click, and the one being deleted.
+	const [confirming, setConfirming] = useState<string | null>(null);
+	const [deleting, setDeleting] = useState<string | null>(null);
+	const [deleteError, setDeleteError] = useState<string | null>(null);
 	const { data: session } = useSession();
+
+	const canEdit = typeof rowId === "number";
+
+	/**
+	 * Removes a number from the case and the database. The backend replaces the
+	 * whole list, so the rest is sent back without it; it applies to every case
+	 * the borrower holds.
+	 */
+	const deleteNumber = async (number: string) => {
+		if (!canEdit || deleting) return;
+		const next = numbers.filter((n) => n !== number);
+		setDeleting(number);
+		setDeleteError(null);
+		try {
+			await saveMobileNumbers({ rowId, mobileNumbers: next }, session?.accessToken);
+			onNumbersChange?.(next);
+			// The deleted number can't stay selected: fall to the next on record,
+			// or to manual entry when none remain.
+			if (selected === number) setSelected(next[0] ?? OTHER);
+			setConfirming(null);
+		} catch (error) {
+			console.error("Could not delete the number", error);
+			setDeleteError(`Couldn't delete ${number}. Please try again.`);
+		} finally {
+			setDeleting(null);
+		}
+	};
 
 	const dialled = selected === OTHER ? other.trim() : selected;
 	const isNew = selected === OTHER && Boolean(dialled) && !numbers.includes(dialled);
@@ -110,24 +141,82 @@ export function CallNumberPicker({
 								No number on record for this case.
 							</p>
 						) : (
-							numbers.map((number) => (
-								<button
-									key={number}
-									type="button"
-									onClick={() => setSelected(number)}
-									aria-pressed={selected === number}
-									className={cn(
-										"flex w-full items-center gap-2.5 rounded-lg border p-3 text-left text-sm transition-colors",
-										selected === number
-											? "border-(--sidebar-accent) bg-(--sidebar-accent)/10 font-medium text-(--sidebar-accent) dark:bg-(--sidebar-accent)/20 dark:text-white"
-											: "text-muted-foreground hover:bg-muted",
-									)}
-								>
-									<Phone className="size-4 shrink-0" />
-									<span className="tabular-nums">{number}</span>
-								</button>
-							))
+							numbers.map((number) =>
+								confirming === number ? (
+									// Asked on the row itself, so it's clear which number goes.
+									<div
+										key={number}
+										className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-2 pl-3 text-sm"
+									>
+										<span className="min-w-0 flex-1 truncate">
+											Delete <span className="font-medium tabular-nums">{number}</span>?
+										</span>
+										<Button
+											type="button"
+											size="xs"
+											variant="ghost"
+											disabled={deleting === number}
+											onClick={() => setConfirming(null)}
+										>
+											Cancel
+										</Button>
+										<Button
+											type="button"
+											size="xs"
+											variant="destructive"
+											disabled={deleting === number}
+											onClick={() => deleteNumber(number)}
+										>
+											{deleting === number ? "Deleting…" : "Delete"}
+										</Button>
+									</div>
+								) : (
+									<div key={number} className="flex items-stretch gap-2">
+										<button
+											type="button"
+											onClick={() => setSelected(number)}
+											aria-pressed={selected === number}
+											className={cn(
+												"flex min-w-0 flex-1 items-center gap-2.5 rounded-lg border p-3 text-left text-sm transition-colors",
+												selected === number
+													? "border-(--sidebar-accent) bg-(--sidebar-accent)/10 font-medium text-(--sidebar-accent) dark:bg-(--sidebar-accent)/20 dark:text-white"
+													: "text-muted-foreground hover:bg-muted",
+											)}
+										>
+											<Phone className="size-4 shrink-0" />
+											<span className="tabular-nums">{number}</span>
+										</button>
+										{/* A separate button beside the row, not inside it: a
+										    button can't hold another, and a delete must never
+										    fire from a click meant to select. */}
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon"
+											className="h-auto shrink-0 self-stretch text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+											disabled={!canEdit || deleting !== null}
+											title={
+												canEdit
+													? `Delete ${number}`
+													: "This case has no row id, so numbers can't be changed"
+											}
+											aria-label={`Delete ${number}`}
+											onClick={() => {
+												setDeleteError(null);
+												setConfirming(number);
+											}}
+										>
+											<Trash2 />
+										</Button>
+									</div>
+								),
+							)
 						)}
+						{deleteError ? (
+							<p role="alert" className="text-xs text-destructive">
+								{deleteError}
+							</p>
+						) : null}
 					</div>
 
 					{numbers.length > 0 ? <Separator /> : null}

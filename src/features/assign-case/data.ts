@@ -41,6 +41,8 @@ export type AssignCaseListResponse = {
 	ROW_ID: number;
 	/** Collector the case is currently assigned to. */
 	OFFICER_ID: string;
+	/** Collector's display name; null when collector_user has no match. */
+	OFFICER_NAME?: string | null;
 	ENTITY: string;
 	/** Account number. */
 	D_NO: string;
@@ -88,6 +90,8 @@ export type AssignCase = {
 	/** ROW_ID — unique, unlike D_NO, so it keys rows directly. */
 	rowId: number;
 	officerId: string;
+	/** What the table shows for the collector: their name, else their id. */
+	officerName: string;
 	entity: string;
 	accountNo: string;
 	nric: string;

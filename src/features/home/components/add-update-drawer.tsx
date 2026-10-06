@@ -2,7 +2,18 @@
 
 import { useState, type FormEvent } from "react";
 import { useSession } from "next-auth/react";
-import { PhoneCall, HandCoins, Banknote, Flag, AlertCircle } from "lucide-react";
+import { Dialog } from "@base-ui/react/dialog";
+import {
+	PhoneCall,
+	HandCoins,
+	Banknote,
+	Flag,
+	AlertCircle,
+	TriangleAlert,
+	FileText,
+	Upload,
+	X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -15,11 +26,19 @@ import {
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { addCaseUpdate } from "@/features/home/api";
+import {
+	addCaseUpdate,
+	addManualPayment,
+	uploadPaymentReceipt,
+} from "@/features/home/api";
 import {
 	ADD_UPDATE_TYPES,
 	CALL_OUTCOMES,
+	PAYMENT_BANKS,
 	PAYMENT_OUTCOMES,
+	formatRemarkDate,
+	receiptFileName,
+	type AddedManualPayment,
 	type ActivityItem,
 	type ActivityKind,
 	type AddUpdateRequest,
@@ -72,7 +91,23 @@ type AddUpdateDrawerProps = {
 	 * chip without refetching the page.
 	 */
 	onRemarkChange?: (remark: string | null) => void;
+	/**
+	 * Who a Payment is recorded against — the manual-payment endpoint files it
+	 * by entity, D_NO, IC and name. The entity also decides the bank options.
+	 */
+	customer?: {
+		entity: string;
+		accountNo: string;
+		nric: string;
+		name: string;
+	};
 };
+
+/** Largest receipt accepted, in bytes. */
+const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
+
+/** Every bank across entities, for a case whose entity has no list of its own. */
+const ALL_BANKS = [...new Set(Object.values(PAYMENT_BANKS).flat())];
 
 /**
  * Drawer for logging an activity against the selected case.
@@ -91,6 +126,7 @@ export function AddUpdateDrawer({
 	rowId,
 	onSubmit,
 	onRemarkChange,
+	customer,
 }: AddUpdateDrawerProps) {
 	const { data: session } = useSession();
 	const [kind, setKind] = useState<ActivityKind>("promise");
@@ -101,10 +137,67 @@ export function AddUpdateDrawer({
 	const [notes, setNotes] = useState("");
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	// Set once Save is pressed with fields missing: drives the warning pop-up,
+	// and the red outline on the empty fields until they are filled.
+	const [missing, setMissing] = useState<string[]>([]);
+	const [warningOpen, setWarningOpen] = useState(false);
+
+	// The entity's banks; every bank when the case's entity has no list.
+	const banks = PAYMENT_BANKS[customer?.entity?.toUpperCase() ?? ""] ?? ALL_BANKS;
+	// Preselected when the entity banks with one bank only — nothing to choose.
+	const [pickedBank, setBank] = useState(() =>
+		banks.length === 1 ? banks[0] : "",
+	);
+	// Only a bank valid for this case's entity counts: the drawer outlives a
+	// change of case, and a bank picked on a JP case isn't one a KWW case uses.
+	const bank = banks.includes(pickedBank)
+		? pickedBank
+		: banks.length === 1
+			? banks[0]
+			: "";
+	const [receipt, setReceipt] = useState<File | null>(null);
+	const [receiptError, setReceiptError] = useState<string | null>(null);
+	// Kept between attempts so a retry only redoes the step that failed: the
+	// payment row once add-payment succeeds (its createdDatetime names the
+	// receipt), then whether the receipt is in S3. Without them a retry would
+	// record the payment for Finance twice.
+	const [savedPayment, setSavedPayment] = useState<AddedManualPayment | null>(
+		null,
+	);
+	const [receiptUploaded, setReceiptUploaded] = useState(false);
 
 	const needsAmount = kind === "promise" || kind === "payment";
 	const needsDate = kind === "promise" || kind === "payment" || kind === "remark";
 	const active = KINDS.find((entry) => entry.kind === kind)!;
+
+	const dateLabel =
+		kind === "payment"
+			? "Receipt Date"
+			: kind === "promise"
+				? "Promised by"
+				: "Follow up on";
+
+	const amountValid = Number(amount) > 0;
+
+	/**
+	 * Fields this type can't be saved without. Every type but Call needs its
+	 * date, and Promise and Payment their amount; Follow up also needs its note,
+	 * which is the whole of what it records.
+	 */
+	const missingFields = (): string[] => {
+		const fields: string[] = [];
+		if (kind === "payment" && !bank) fields.push("Bank");
+		if (needsAmount && !amountValid) fields.push("Amount (RM)");
+		if (needsDate && !date) fields.push(dateLabel);
+		if (kind === "remark" && !notes.trim()) fields.push("Notes");
+		return fields;
+	};
+
+	/** A field's outline, red once a save was refused with it still empty. */
+	const flagged = (label: string, empty: boolean) =>
+		empty && missing.includes(label)
+			? "border-destructive focus-visible:ring-destructive/40"
+			: undefined;
 
 	// Without a row to write against there is nothing to post; say so rather
 	// than letting the officer type an update that can't be saved.
@@ -118,6 +211,30 @@ export function AddUpdateDrawer({
 		setPaymentOutcome(PAYMENT_OUTCOMES[0].code);
 		setNotes("");
 		setError(null);
+		setMissing([]);
+		setWarningOpen(false);
+		setBank(banks.length === 1 ? banks[0] : "");
+		setReceipt(null);
+		setReceiptError(null);
+		setSavedPayment(null);
+		setReceiptUploaded(false);
+	};
+
+	/** Keeps a chosen receipt if it's a PDF within the size limit. */
+	const pickReceipt = (file: File | undefined) => {
+		setReceiptError(null);
+		if (!file) return;
+		const isPdf =
+			file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+		if (!isPdf) {
+			setReceiptError("The receipt must be a PDF.");
+			return;
+		}
+		if (file.size > MAX_RECEIPT_BYTES) {
+			setReceiptError("The receipt must be 10 MB or smaller.");
+			return;
+		}
+		setReceipt(file);
 	};
 
 	const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -126,6 +243,15 @@ export function AddUpdateDrawer({
 
 		const type = ADD_UPDATE_TYPES[kind];
 		if (!type) return;
+
+		// Checked here rather than with the browser's `required`, whose bubble
+		// names one field at a time and is easy to miss.
+		const stillMissing = missingFields();
+		if (stillMissing.length > 0) {
+			setMissing(stillMissing);
+			setWarningOpen(true);
+			return;
+		}
 
 		// Only the fields this type calls for — the backend ignores the rest, and
 		// sending nulls would overwrite values it would otherwise leave alone.
@@ -142,6 +268,79 @@ export function AddUpdateDrawer({
 
 		setSaving(true);
 		setError(null);
+
+		// A Payment runs three steps, each done once: record it for Finance
+		// (status "Pending Finance"), store the receipt in S3 under a name
+		// ending in the saved row's createdDatetime, then log it in the
+		// timeline. Locals carry progress within this attempt — state set here
+		// isn't readable until the next render — and state keeps it for a retry.
+		let payment = savedPayment;
+		let uploaded = receiptUploaded;
+
+		if (kind === "payment") {
+			if (!customer?.entity || !customer.accountNo || !customer.nric) {
+				setError(
+					"This case is missing its entity, account no or IC, so the payment can't be recorded.",
+				);
+				setSaving(false);
+				return;
+			}
+
+			if (!payment) {
+				try {
+					payment = await addManualPayment(
+						{
+							entity: customer.entity,
+							dno: customer.accountNo,
+							ic: customer.nric,
+							name: customer.name,
+							bank,
+							amountPaid: Number(amount),
+							receiptDate: `${date}T00:00:00`,
+							...(notes.trim() ? { remarks: notes.trim() } : {}),
+						},
+						session?.accessToken,
+					);
+					setSavedPayment(payment);
+				} catch (cause) {
+					console.error("Could not record the payment", cause);
+					setError("Could not record this payment. Try again.");
+					setSaving(false);
+					return;
+				}
+			}
+
+			if (receipt && !uploaded) {
+				const fileName = receiptFileName({
+					receiptDate: date,
+					amount: Number(amount),
+					ic: customer.nric,
+					name: customer.name,
+					created: payment.createdDatetime,
+				});
+				try {
+					if (!fileName) {
+						throw new Error("The saved payment came back without its created time.");
+					}
+					await uploadPaymentReceipt({
+						file: receipt,
+						entity: customer.entity,
+						dNo: customer.accountNo,
+						fileName,
+					});
+					uploaded = true;
+					setReceiptUploaded(true);
+				} catch (cause) {
+					console.error("Could not upload the receipt", cause);
+					setError(
+						"The payment was recorded for Finance, but the receipt didn't upload. Save again to retry the receipt only.",
+					);
+					setSaving(false);
+					return;
+				}
+			}
+		}
+
 		try {
 			const saved = await addCaseUpdate(body, session?.accessToken);
 
@@ -155,15 +354,19 @@ export function AddUpdateDrawer({
 				);
 			}
 			if (kind === "payment") {
+				// Our label first: the backend's description list can lag a
+				// rename (e.g. Paid Balance Settlement).
 				parts.push(
-					saved?.RECENT_CALL_OUTCOME_DESC ||
-						PAYMENT_OUTCOMES.find((option) => option.code === paymentOutcome)!
-							.label,
+					PAYMENT_OUTCOMES.find((option) => option.code === paymentOutcome)
+						?.label ||
+						saved?.RECENT_CALL_OUTCOME_DESC ||
+						paymentOutcome,
 				);
 			}
+			if (kind === "payment" && bank) parts.push(bank);
 			if (needsAmount && amount) parts.push(`RM ${amount}`);
 			if (needsDate && date) {
-				parts.push(kind === "payment" ? `on ${date}` : `by ${date}`);
+				parts.push(`On ${formatRemarkDate(date)}`);
 			}
 			if (notes.trim()) parts.push(notes.trim());
 
@@ -186,7 +389,11 @@ export function AddUpdateDrawer({
 			onOpenChange(false);
 		} catch (cause) {
 			console.error("Could not save update", cause);
-			setError("Could not save this update. Try again.");
+			setError(
+				kind === "payment" && payment
+					? `The payment was recorded for Finance${uploaded ? " and the receipt uploaded" : ""}, but it couldn't be added to the activity log. Save again to retry the log only.`
+					: "Could not save this update. Try again.",
+			);
 		} finally {
 			setSaving(false);
 		}
@@ -208,7 +415,10 @@ export function AddUpdateDrawer({
 					</SheetDescription>
 				</SheetHeader>
 
+				{/* noValidate: required fields are checked in handleSubmit, which
+				    lists everything missing in one pop-up. */}
 				<form
+					noValidate
 					onSubmit={handleSubmit}
 					className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4"
 				>
@@ -297,10 +507,52 @@ export function AddUpdateDrawer({
 						</div>
 					) : null}
 
+					{kind === "payment" ? (
+						<div className="space-y-2.5">
+							<span
+								className={cn(
+									"block text-sm font-medium",
+									!bank && missing.includes("Bank") && "text-destructive",
+								)}
+							>
+								Bank
+								<span className="ml-0.5 text-destructive">*</span>
+								{customer?.entity ? (
+									<span className="ml-1.5 text-xs font-normal text-muted-foreground">
+										({customer.entity})
+									</span>
+								) : null}
+							</span>
+							{/* The case's entity decides which banks it can be paid into. */}
+							<div className="flex flex-wrap gap-2">
+								{banks.map((option) => (
+									<button
+										key={option}
+										type="button"
+										onClick={() => setBank(option)}
+										aria-pressed={bank === option}
+										className={cn(
+											"rounded-md border px-2.5 py-1 text-xs transition-colors",
+											bank === option
+												? SELECTED_CHIP
+												: "text-muted-foreground hover:bg-muted",
+											!bank &&
+												missing.includes("Bank") &&
+												"border-destructive",
+										)}
+									>
+										{option}
+									</button>
+								))}
+							</div>
+						</div>
+					) : null}
+
 					{needsAmount ? (
 						<div className="space-y-2.5">
 							<label className="block text-sm font-medium" htmlFor="amount">
 								Amount (RM)
+								<span className="ml-0.5 text-destructive">*</span>
 							</label>
 							<Input
 								id="amount"
@@ -308,7 +560,9 @@ export function AddUpdateDrawer({
 								placeholder="0.00"
 								value={amount}
 								onChange={(event) => setAmount(event.target.value)}
-								required
+								aria-required
+								aria-invalid={missing.includes("Amount (RM)") && !amountValid}
+								className={flagged("Amount (RM)", !amountValid)}
 							/>
 						</div>
 					) : null}
@@ -316,26 +570,81 @@ export function AddUpdateDrawer({
 					{needsDate ? (
 						<div className="space-y-2.5">
 							<label className="block text-sm font-medium" htmlFor="date">
-								{kind === "payment"
-									? "Payment date"
-									: kind === "promise"
-										? "Promised by"
-										: "Follow up on"}
+								{dateLabel}
+								<span className="ml-0.5 text-destructive">*</span>
 							</label>
 							<Input
 								id="date"
 								type="date"
 								value={date}
 								onChange={(event) => setDate(event.target.value)}
-								required={kind !== "remark"}
+								aria-required
+								aria-invalid={missing.includes(dateLabel) && !date}
+								className={flagged(dateLabel, !date)}
 							/>
+						</div>
+					) : null}
+
+					{kind === "payment" ? (
+						<div className="space-y-2">
+							<span className="block text-sm font-medium">
+								Receipt
+								<span className="ml-1 text-xs font-normal text-muted-foreground">
+									(PDF, optional)
+								</span>
+							</span>
+							{receipt ? (
+								<div className="flex items-center gap-2 rounded-lg border p-2.5 pl-3 text-sm">
+									<FileText className="size-4 shrink-0 text-muted-foreground" />
+									<span className="min-w-0 flex-1 truncate" title={receipt.name}>
+										{receipt.name}
+									</span>
+									<Button
+										type="button"
+										size="icon-xs"
+										variant="ghost"
+										aria-label="Remove receipt"
+										onClick={() => setReceipt(null)}
+									>
+										<X />
+									</Button>
+								</div>
+							) : (
+								// A label wrapping a hidden input, so the whole dashed box
+								// opens the file picker and stays keyboard-reachable.
+								<label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-(--sidebar-accent)/50 p-3 text-sm text-(--sidebar-accent) transition-colors hover:bg-(--sidebar-accent)/5 focus-within:ring-2 focus-within:ring-(--sidebar-accent) dark:text-blue-400">
+									<Upload className="size-4" />
+									Upload Receipt (PDF)
+									<input
+										type="file"
+										accept="application/pdf,.pdf"
+										className="sr-only"
+										onChange={(event) => {
+											pickReceipt(event.target.files?.[0]);
+											// Cleared so picking the same file again still fires.
+											event.target.value = "";
+										}}
+									/>
+								</label>
+							)}
+							{receiptError ? (
+								<p className="text-xs text-destructive">{receiptError}</p>
+							) : (
+								<p className="text-xs text-muted-foreground">
+									{receiptUploaded
+										? "Receipt uploaded."
+										: "Uploaded with the payment, to the same folder as the manual payment page's receipts."}
+								</p>
+							)}
 						</div>
 					) : null}
 
 					<div className="space-y-2.5">
 						<label className="block text-sm font-medium" htmlFor="notes">
 							Notes
-							{kind === "remark" ? null : (
+							{kind === "remark" ? (
+								<span className="ml-0.5 text-destructive">*</span>
+							) : (
 								<span className="ml-1 text-xs font-normal text-muted-foreground">
 									(optional)
 								</span>
@@ -347,7 +656,9 @@ export function AddUpdateDrawer({
 							placeholder="What happened?"
 							value={notes}
 							onChange={(event) => setNotes(event.target.value)}
-							required={kind === "remark"}
+							aria-required={kind === "remark"}
+							aria-invalid={missing.includes("Notes") && !notes.trim()}
+							className={flagged("Notes", kind === "remark" && !notes.trim())}
 						/>
 					</div>
 
@@ -376,6 +687,44 @@ export function AddUpdateDrawer({
 						</Button>
 					</SheetFooter>
 				</form>
+
+				{/* Inside the drawer so it stacks on top of it and returns focus to
+				    the form when dismissed. */}
+				<Dialog.Root open={warningOpen} onOpenChange={setWarningOpen}>
+					<Dialog.Portal>
+						<Dialog.Backdrop className="fixed inset-0 z-50 bg-black/40 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+						<Dialog.Popup className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-xl border bg-popover p-5 text-popover-foreground shadow-lg transition duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0">
+							<div className="flex items-start gap-3">
+								<div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400">
+									<TriangleAlert className="size-4.5" />
+								</div>
+								<div className="min-w-0 space-y-1.5">
+									<Dialog.Title className="text-base font-semibold">
+										Required fields missing
+									</Dialog.Title>
+									<Dialog.Description className="text-sm text-muted-foreground">
+										Fill in the following before saving this{" "}
+										{active.label.toLowerCase()} update:
+									</Dialog.Description>
+									<ul className="list-disc pl-5 text-sm font-medium">
+										{missing.map((field) => (
+											<li key={field}>{field}</li>
+										))}
+									</ul>
+								</div>
+							</div>
+							<div className="mt-5 flex justify-end">
+								<Dialog.Close
+									render={
+										<Button className="bg-(--sidebar-accent) text-(--sidebar-accent-foreground) hover:bg-(--sidebar-accent)/90" />
+									}
+								>
+									OK
+								</Dialog.Close>
+							</div>
+						</Dialog.Popup>
+					</Dialog.Portal>
+				</Dialog.Root>
 			</SheetContent>
 		</Sheet>
 	);

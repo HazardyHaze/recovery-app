@@ -51,6 +51,7 @@ function toNewCase(row: ListOfCasesRow, index: number): NewCase {
 		id: row.ROW_ID ? String(row.ROW_ID) : `${row.D_NO}#${index}`,
 		rowId: typeof row.ROW_ID === "number" ? row.ROW_ID : null,
 		officerId: row.OFFICER_ID ?? "",
+		officerName: row.OFFICER_NAME ?? row.OFFICER_ID ?? "",
 		entity: row.ENTITY ?? "",
 		accountNo: row.D_NO ?? "",
 		nric: row.NRIC ?? "",

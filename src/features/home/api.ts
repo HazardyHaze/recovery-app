@@ -20,14 +20,20 @@ import {
 	CALL_OUTCOMES,
 	PAYMENT_OUTCOMES,
 	formatRM,
+	formatRemarkDate,
 } from "@/features/home/data";
 import type {
 	ActivityItem,
+	AddManualPaymentRow,
+	AddedManualPayment,
 	AddUpdateRequest,
 	AddUpdateResponse,
 	AmortisationRowLive,
 	AmortisationScheduleResponse,
 	AssignedCase,
+	CaseFigures,
+	CaseOutstandingManualResponse,
+	CaseSettlementManualResponse,
 	CasesByCollectorResponse,
 	GetRemarksResponse,
 	ListOfCasesResponse,
@@ -53,8 +59,10 @@ import type {
 	LoanSearchResponse,
 	LoanSearchSource,
 	OfficerOutstanding,
+	PromiseTotals,
 	TotalCasesResponse,
 	TotalOutstandingResponse,
+	TotalPromiseResponse,
 } from "@/features/home/data";
 
 const BASE = SERVICE_PATHS.collection;
@@ -127,6 +135,32 @@ export async function getTotalOutstanding(
 			totalOutstanding: row.TOTAL_OUTSTANDING,
 		};
 	});
+}
+
+/**
+ * Promised amount still awaited, and how many cases it spans — the Total
+ * Promises card.
+ *
+ * POST /service-collection/collection/query/dashboard/total-promise
+ *
+ * Summed across the rows, since an admin gets one per collector.
+ */
+export async function getTotalPromise(
+	accessToken?: string,
+): Promise<PromiseTotals> {
+	const rows = await api.post<TotalPromiseResponse[]>(
+		`${BASE}/collection/query/dashboard/total-promise`,
+		undefined,
+		{ accessToken },
+	);
+
+	return toArray(rows).reduce<PromiseTotals>(
+		(totals, row) => ({
+			amount: totals.amount + (row.TOTAL_PROMISE_AMOUNT ?? 0),
+			cases: totals.cases + (row.TOTAL_PROMISE_CASES ?? 0),
+		}),
+		{ amount: 0, cases: 0 },
+	);
 }
 
 /** Combined outstanding balance and the number of cases carrying one. */
@@ -233,7 +267,10 @@ export async function getAssignedCases(
 			accountNo: row.D_NO,
 			nric: row.NRIC,
 			entity: row.ENTITY,
+			officerId: row.OFFICER_ID?.trim() ?? "",
+			officerName: row.OFFICER_NAME ?? row.OFFICER_ID?.trim() ?? "",
 			agingMonth: agingLabel(row.AGING_MTH_START),
+			agingStart: row.AGING_MTH_START ?? "",
 			updatedAt: row.UPDATED_DATETIME ?? "",
 			// Empty string means never called — normalise to null so the UI can
 			// test it.
@@ -270,23 +307,95 @@ export async function addCaseUpdate(
 }
 
 /**
- * Adds a number to a case's list — the call picker's "Other number" field.
+ * Records a manual payment for Finance to confirm — Add Update's Payment.
+ *
+ * POST /service-collection/collection/modify/manual-payment/add-payment
+ *
+ * The backend files it as "Pending Finance", which is what feeds the Manual
+ * Pending card. It takes a list; this sends one row.
+ *
+ * Throws when nothing was saved: the backend refuses (REQUIRED_FIELDS_MISSING,
+ * MANUAL_PAYMENT_ADD_FAILED) with HTTP 200 and no rows, so success is read
+ * from the inserted rows it returns rather than from the status code.
+ */
+export async function addManualPayment(
+	row: AddManualPaymentRow,
+	accessToken?: string,
+): Promise<AddedManualPayment> {
+	const result = await api.post<AddedManualPayment[] | null>(
+		`${BASE}/collection/modify/manual-payment/add-payment`,
+		[row],
+		{ accessToken },
+	);
+	if (!Array.isArray(result) || result.length === 0) {
+		throw new Error("The payment was not recorded.");
+	}
+	// The saved row — its createdDatetime names the receipt file.
+	return result[0];
+}
+
+/**
+ * Stores a payment's receipt PDF in S3, beside the manual payment page's.
+ *
+ * POST /api/receipts (this app's own route, not the backend) — it checks the
+ * session, type, size and path, then writes to
+ * htdocs/manual_payment/{entity}/{dNo}/{fileName}.
+ *
+ * Throws with the route's reason when the upload is refused or fails.
+ */
+export async function uploadPaymentReceipt({
+	file,
+	entity,
+	dNo,
+	fileName,
+}: {
+	file: File;
+	entity: string;
+	dNo: string;
+	fileName: string;
+}): Promise<void> {
+	const form = new FormData();
+	form.append("file", file);
+	form.append("entity", entity);
+	form.append("dNo", dNo);
+	form.append("fileName", fileName);
+
+	const response = await fetch("/api/receipts", { method: "POST", body: form });
+	if (!response.ok) {
+		const body = (await response.json().catch(() => null)) as {
+			error?: string;
+		} | null;
+		throw new Error(body?.error ?? `Receipt upload failed (${response.status})`);
+	}
+}
+
+/**
+ * Saves a case's number list — the call picker adding an "Other number" or
+ * deleting one.
  *
  * POST /service-collection/collection/modify/assign-case/update
  *
  * The stored array is REPLACED, not appended to, so the caller passes the
- * complete list. Shares the endpoint with the Assign Case page but keeps its
- * own narrow request type: features never import from one another.
+ * complete list; an empty list clears it. The backend writes it to every case
+ * the borrower holds. Shares the endpoint with the Assign Case page but keeps
+ * its own narrow request type: features never import from one another.
+ *
+ * Throws when the save didn't happen. The backend refuses (CASE_NOT_FOUND,
+ * INVALID_PHONE_NUMBER …) with HTTP 200 and no details, so success is read
+ * from the CASES_UPDATED count it returns rather than from the status code.
  */
 export async function saveMobileNumbers(
 	{ rowId, mobileNumbers }: SaveMobileNumbersRequest,
 	accessToken?: string,
 ): Promise<void> {
-	await api.post(
+	const result = await api.post<{ CASES_UPDATED?: number } | null>(
 		`${BASE}/collection/modify/assign-case/update`,
 		{ rowId, mobileNumbers },
 		{ accessToken },
 	);
+	if (typeof result?.CASES_UPDATED !== "number") {
+		throw new Error("The numbers were not saved.");
+	}
 }
 
 /**
@@ -358,6 +467,65 @@ export async function getTotalSettlement(
 				: null,
 		deductionMonth: result?.DEDUCTION_MTH || null,
 		endMonth: result?.END_MONTH || null,
+	};
+}
+
+/** A figure the backend sent, or null for a missing or non-numeric one. */
+function numberOrNull(value: unknown): number | null {
+	return typeof value === "number" ? value : null;
+}
+
+/**
+ * Figures for the Overview tab's stat cards — outstanding and the
+ * manual-payment split.
+ *
+ * POST /service-collection/collection/query/dashboard/case-outstanding-manual
+ * POST /service-collection/collection/query/dashboard/case-settlement-manual
+ *
+ * The two endpoints cover active and closed cases respectively, so a case is
+ * usually found by only one; a miss answers 200 with a *_NOT_FOUND message and
+ * no figures, so each result is checked for a number rather than trusted. Both
+ * carry the same manual-payment split — whichever answered supplies it. The
+ * settlement call is kept for that split on closed cases; its settlement
+ * amount isn't shown, as the Settlement Amount box already carries it.
+ */
+export async function getCaseFigures(
+	{ entity, dNo }: TotalSettlementRequest,
+	accessToken?: string,
+): Promise<CaseFigures> {
+	// A failure logs and answers null so the other call still fills its cards.
+	const fetchFigures = <T>(endpoint: string, what: string) =>
+		api
+			.post<T>(
+				`${BASE}/collection/query/dashboard/${endpoint}`,
+				{ entity, dNo },
+				{ accessToken },
+			)
+			.catch((error) => {
+				console.error(`Could not load ${what}`, error);
+				return null;
+			});
+
+	const [outstanding, settlement] = await Promise.all([
+		fetchFigures<CaseOutstandingManualResponse>(
+			"case-outstanding-manual",
+			"case outstanding",
+		),
+		fetchFigures<CaseSettlementManualResponse>(
+			"case-settlement-manual",
+			"case settlement",
+		),
+	]);
+
+	const manual =
+		typeof outstanding?.MANUAL_TOTAL === "number" ? outstanding : settlement;
+
+	return {
+		outstanding: numberOrNull(outstanding?.TOTAL_OUTSTANDING_CONFIRMED),
+		manualConfirmed: numberOrNull(manual?.MANUAL_CONFIRMED),
+		manualPending: numberOrNull(manual?.MANUAL_PENDING),
+		manualRejected: numberOrNull(manual?.MANUAL_REJECTED),
+		manualTotal: numberOrNull(manual?.MANUAL_TOTAL),
 	};
 }
 
@@ -520,7 +688,7 @@ export async function getCaseRemarks(
 			if (remark.outcome) parts.push(outcomeLabel(remark.outcome));
 			if (typeof remark.amount === "number") parts.push(formatRM(remark.amount));
 			if (remark.date) {
-				parts.push(kind === "payment" ? `on ${remark.date}` : `by ${remark.date}`);
+				parts.push(`On ${formatRemarkDate(remark.date)}`);
 			}
 			if (remark.note?.trim()) parts.push(remark.note.trim());
 
@@ -532,7 +700,7 @@ export async function getCaseRemarks(
 				when: remark.at,
 				title: ACTIVITY_TITLES[kind],
 				description: parts.join(" · "),
-				by: remark.by ?? "",
+				by: remark.by_name || remark.by || "",
 			};
 		})
 		// Newest first; the endpoint returns them oldest-first.

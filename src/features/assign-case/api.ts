@@ -37,6 +37,7 @@ function toAssignCase(row: AssignCaseListResponse): AssignCase {
 		// absent, which disables editing for that row rather than posting a bad id.
 		rowId: Number(row.ROW_ID),
 		officerId: row.OFFICER_ID ?? "",
+		officerName: row.OFFICER_NAME ?? row.OFFICER_ID ?? "",
 		entity: row.ENTITY ?? "",
 		accountNo: row.D_NO ?? "",
 		nric: row.IC ?? "",

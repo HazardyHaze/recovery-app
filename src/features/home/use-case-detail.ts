@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import {
 	getCaseDetail,
+	getCaseFigures,
 	getCustomerInfo,
 	getLoanApplications,
 	getLoanDetailSections,
@@ -12,6 +13,7 @@ import {
 } from "@/features/home/api";
 import type {
 	CaseDetail,
+	CaseFigures,
 	CustomerInfoSection,
 	Settlement,
 	LoanApplicationRow,
@@ -45,6 +47,13 @@ export function useCaseDetail(
 		loanOverview: LoanOverviewEntry[];
 		customerInfo: CustomerInfoSection[];
 		settlement: Settlement | null;
+	} | null>(null);
+
+	// Held apart from the rest: four calls across two hosts, one of them a
+	// local dev backend, so they must not hold up the whole pane.
+	const [figuresState, setFiguresState] = useState<{
+		key: string;
+		figures: CaseFigures | null;
 	} | null>(null);
 
 	const key = nric && accountNo ? `${nric}:${accountNo}` : "";
@@ -132,6 +141,27 @@ export function useCaseDetail(
 		};
 	}, [key, nric, accountNo, entity, accessToken]);
 
+	// The Overview stat cards, loaded on their own so a slow or unreachable
+	// figures host only leaves those six cards waiting.
+	useEffect(() => {
+		// Keyed by entity + D_NO; without an entity there is nothing to ask for.
+		if (!key || !accountNo || !entity || !accessToken) return;
+
+		let active = true;
+		getCaseFigures({ entity, dNo: accountNo }, accessToken)
+			.catch((error) => {
+				console.error("Could not load case figures", error);
+				return null;
+			})
+			.then((figures) => {
+				if (active) setFiguresState({ key, figures });
+			});
+
+		return () => {
+			active = false;
+		};
+	}, [key, accountNo, entity, accessToken]);
+
 	// Derived, not stored: anything not matching the current key is in flight.
 	const isSettled = state?.key === key;
 	return {
@@ -141,6 +171,8 @@ export function useCaseDetail(
 		loanOverview: isSettled ? state.loanOverview : [],
 		customerInfo: isSettled ? state.customerInfo : [],
 		settlement: isSettled ? state.settlement : null,
+		figures: figuresState?.key === key ? figuresState.figures : null,
+		figuresLoading: Boolean(key && entity) && figuresState?.key !== key,
 		isLoading: Boolean(key) && !isSettled,
 	};
 }

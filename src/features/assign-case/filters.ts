@@ -69,7 +69,7 @@ export const FILTERABLE_COLUMNS: FilterColumn<AssignCase>[] = [
 	},
 	{ key: "reason", label: "Reason", accessor: (r) => r.reason },
 	{ key: "acctType", label: "Acct Type", accessor: (r) => r.acctType },
-	{ key: "assignedTo", label: "Assigned To", accessor: (r) => r.officerId },
+	{ key: "assignedTo", label: "Assigned To", accessor: (r) => r.officerName },
 	{
 		key: "recentOutcome",
 		label: "Recent Outcome",

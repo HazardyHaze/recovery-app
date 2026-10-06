@@ -10,6 +10,8 @@
 export type CallLogResponse = {
 	CALL_ID: string;
 	OFFICER_ID: string;
+	/** Collector's display name, where the source provides one. */
+	OFFICER_NAME?: string | null;
 	CUSTOMER_ID: string;
 	CUSTOMER_NAME: string | null;
 	PHONE_NUMBER: string;
@@ -35,6 +37,8 @@ export type CallLog = {
 	id: string;
 	/** Officer name with the email domain dropped. */
 	officer: string;
+	/** Raw OFFICER_ID (a login email) — what the collector badge's colour is keyed by. */
+	officerId: string;
 	customerName: string | null;
 	phoneNumber: string;
 	status: string;
@@ -143,8 +147,25 @@ export type CallsPerDayPoint = {
 
 export type OfficerCalls = {
 	name: string;
+	/** Raw OFFICER_ID — keys the name's colour, matching their badge elsewhere. */
+	officerId: string;
 	total: number;
 	connected: number;
+};
+
+/** The Calls per Officer card: all-time, plus one breakdown per KL day. */
+export type CallsPerOfficer = {
+	total: OfficerCalls[];
+	/** "YYYY-MM-DD" of today in KL — the card's default day. */
+	today: string;
+	/** Newest first; always includes today, even with no calls. */
+	days: {
+		/** "YYYY-MM-DD". */
+		key: string;
+		/** "Sep 24". */
+		label: string;
+		officers: OfficerCalls[];
+	}[];
 };
 
 export type WeekDay = {
@@ -167,7 +188,7 @@ export type CallAnalytics = {
 	stats: CallStat[];
 	callsPerDay: CallsPerDayPoint[];
 	callsTotal: number;
-	callsPerOfficer: OfficerCalls[];
+	callsPerOfficer: CallsPerOfficer;
 	weekly: WeeklyDuration;
 	/** Every call, newest first — the table below the charts. */
 	logs: CallLog[];

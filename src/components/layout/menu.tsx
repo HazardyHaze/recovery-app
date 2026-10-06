@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { LayoutDashboardIcon, UsersIcon, ChartPieIcon, UserIcon, PlugIcon, House, ChartSpline, UserCog, FilePlus2 } from "lucide-react";
+import { LayoutDashboardIcon, UsersIcon, ChartPieIcon, UserIcon, PlugIcon, House, ChartSpline, UserCog, FilePlus2, CircleDashed, LayoutList, UserX } from "lucide-react";
 
 export type SidebarNavItem = {
 	title: string;
@@ -39,6 +39,14 @@ export const navGroups: SidebarNavGroup[] = [
 				),
 			},
 			{
+				title: "Home (Temporary)",
+				path: "/home-temp",
+				icon: (
+					<LayoutList
+					/>
+				),
+			},
+			{
 				title: "Dashboard",
 				path: "/dashboard",
 				icon: (
@@ -68,6 +76,22 @@ export const navGroups: SidebarNavGroup[] = [
 				path: "/assign-case",
 				icon: (
 					<UserCog
+					/>
+				),
+			},
+			{
+				title: "Unassigned Case",
+				path: "/unassigned-case",
+				icon: (
+					<UserX
+					/>
+				),
+			},
+			{
+				title: "NA Cases",
+				path: "/na-cases",
+				icon: (
+					<CircleDashed
 					/>
 				),
 			},

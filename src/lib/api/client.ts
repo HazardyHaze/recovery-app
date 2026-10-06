@@ -19,6 +19,12 @@ type Envelope<T> = {
 	responseDetails: T;
 };
 
+/**
+ * Longest any call may take before it fails with a TimeoutError. Generous: the
+ * slowest endpoint, list-of-cases, returns ~3,300 rows in one response.
+ */
+const REQUEST_TIMEOUT_MS = 30_000;
+
 type RequestOptions = {
 	/** Forwarded to fetch — use for Next.js caching (`{ revalidate: 60 }`) or `cache: "no-store"`. */
 	next?: RequestInit["next"];
@@ -56,7 +62,12 @@ async function request<T>(
 		body: isFormData ? body : body !== undefined ? JSON.stringify(body) : undefined,
 		cache: options.cache,
 		next: options.next,
-		signal: options.signal,
+		// A backend that accepts the connection and never answers would otherwise
+		// hold its caller forever — and the case pane waits on several calls
+		// together, so one hung request kept every section on its skeleton.
+		signal: options.signal
+			? AbortSignal.any([options.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+			: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 	});
 
 	if (!response.ok) {

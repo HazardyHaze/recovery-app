@@ -95,7 +95,7 @@ export const COLUMNS: ColumnDef[] = [
 		key: "assignedTo",
 		label: "Assigned To",
 		width: 180,
-		sortBy: (row: NewCase) => row.officerId,
+		sortBy: (row: NewCase) => row.officerName,
 	},
 	{
 		key: "assignedAt",
@@ -219,7 +219,7 @@ export function NewCaseTable({
 					className="ml-auto"
 					columns={COLUMNS}
 					hidden={hidden}
-					onApply={setHidden}
+					onChange={setHidden}
 					onReset={resetColumns}
 				/>
 			</div>

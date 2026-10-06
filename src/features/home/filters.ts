@@ -68,3 +68,33 @@ export const ACCOUNT_FILTER_COLUMNS: FilterColumn<AssignedCase>[] = [
 		accessor: (c) => c.agingMonth,
 	},
 ];
+
+/** The collector a case is assigned to — for admins, who see every collector. */
+const OFFICER_FILTER: FilterColumn<AssignedCase> = {
+	key: "officer",
+	label: "Officer",
+	accessor: (c) => c.officerName || "Unassigned",
+};
+
+/**
+ * The filter columns for a given caseload: the standard set, plus Officer when
+ * the cases span more than one collector.
+ *
+ * That is what makes Officer an admin-only filter without a role check: the
+ * backend scopes list-of-cases to the caller, so a collector's list only ever
+ * holds their own cases and the dropdown would offer one name. An admin's
+ * holds everyone's.
+ *
+ * The same list must drive both the panel and the filtering, or a selection
+ * made in one would be ignored by the other.
+ */
+export function accountFilterColumns(
+	cases: AssignedCase[],
+): FilterColumn<AssignedCase>[] {
+	const officers = new Set(cases.map((c) => c.officerId));
+	// First in the panel, above Remark: an admin narrows to a collector before
+	// anything else.
+	return officers.size > 1
+		? [OFFICER_FILTER, ...ACCOUNT_FILTER_COLUMNS]
+		: ACCOUNT_FILTER_COLUMNS;
+}

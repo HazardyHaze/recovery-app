@@ -213,6 +213,8 @@ export type OfficerOutstanding = {
  */
 export type CasesByCollectorResponse = {
 	OFFICER_ID: string;
+	/** Collector's display name; null when collector_user has no match. */
+	OFFICER_NAME?: string | null;
 	ENTITY: string;
 	/** Account number. */
 	D_NO: string;
@@ -259,7 +261,7 @@ export const CASES_PAGE_SIZE = 50;
 
 /**
  * "2026-09-22T10:08:52" → "Today 10:08 AM", "Yesterday 4:30 PM", or
- * "22 Sep 2026" for anything older.
+ * "22 Sep 2026, 10:08 AM" for anything older — the time is always shown.
  *
  * Relative to the *viewer's* today, so this must only run on the client — a
  * server render would bake in the server's date and mismatch on hydration.
@@ -297,7 +299,27 @@ export function formatUpdatedAt(value: string): string {
 	if (dayDiff === 0) return `Today ${time}`;
 	if (dayDiff === 1) return `Yesterday ${time}`;
 
-	return date.toLocaleDateString("en-MY", {
+	const day = date.toLocaleDateString("en-MY", {
+		day: "numeric",
+		month: "short",
+		year: "numeric",
+	});
+	return `${day}, ${time}`;
+}
+
+/**
+ * A remark's promise / payment / follow-up date, "2026-10-01" → "1 Oct 2026".
+ *
+ * Date-only on the wire, so there is no time to show. Parsed as a local
+ * calendar date rather than via `new Date("2026-10-01")`, which reads it as UTC
+ * midnight and can land on the previous day. Returns the raw value if it
+ * isn't a plain date.
+ */
+export function formatRemarkDate(value: string): string {
+	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+	if (!match) return value;
+	const [, year, month, day] = match.map(Number);
+	return new Date(year, month - 1, day).toLocaleDateString("en-MY", {
 		day: "numeric",
 		month: "short",
 		year: "numeric",
@@ -635,8 +657,14 @@ export type AssignedCase = {
 	accountNo: string;
 	nric: string;
 	entity: string;
+	/** Collector the case is assigned to; "" when unassigned. */
+	officerId: string;
+	/** Their name, else their id — what the Officer filter offers. */
+	officerName: string;
 	/** Pre-formatted, e.g. "Ageing since Dec 2021". */
 	agingMonth: string;
+	/** Raw "YYYY-MM", which sorts chronologically where the label wouldn't. */
+	agingStart: string;
 	/**
 	 * Raw "YYYY-MM-DDTHH:mm:ss" from the API, kept unparsed: it is only ever
 	 * compared, and that format sorts correctly as a string.
@@ -696,11 +724,111 @@ export const CALL_OUTCOMES: OutcomeOption[] = [
 	{ code: "NIS", label: "Not In Service" },
 ];
 
+/** Banks a manual payment can be received into, per lending entity. */
+export const PAYMENT_BANKS: Record<string, string[]> = {
+	JP: ["BKR", "PBB"],
+	AIMD: ["BANK ISLAM"],
+	JADI: ["AMBANK"],
+	KWW: ["CIMB", "BKR"],
+};
+
+/**
+ * Body row of /collection/modify/manual-payment/add-payment — the endpoint
+ * takes a list, one row per payment, and files it as "Pending Finance".
+ *
+ * `dno`, not `dNo`: the backend's ManualPaymentMasterList has an unannotated
+ * getDNo(), from which Jackson derives "dno"; any other casing silently fails
+ * to bind and the row is rejected as missing its D_NO.
+ */
+export type AddManualPaymentRow = {
+	entity: string;
+	dno: string;
+	ic: string;
+	name: string;
+	bank: string;
+	amountPaid: number;
+	/** LocalDateTime on the backend: "YYYY-MM-DDT00:00:00". */
+	receiptDate: string;
+	remarks?: string;
+};
+
+/**
+ * A saved row from add-payment. Only `createdDatetime` is read: the receipt's
+ * file name ends with it, the same as on the manual payment page.
+ */
+export type AddedManualPayment = {
+	/**
+	 * LocalDateTime, no zone — normally "2026-10-05T12:34:56.789"; read as an
+	 * array of parts too, should the backend ever write dates as timestamps.
+	 */
+	createdDatetime?: string | number[] | null;
+};
+
+/**
+ * Makes a customer's name safe in a receipt file name: runs of anything but
+ * letters and digits become one "_", with none at either end.
+ *
+ * MUST match `sanitizeNameForFilename` on the manual payment page, since both
+ * apps name receipts the same way for Finance. Replace this body with that
+ * one if it differs.
+ */
+export function sanitizeNameForFilename(name: string): string {
+	return name
+		.trim()
+		.replace(/[^A-Za-z0-9]+/g, "_")
+		.replace(/^_+|_+$/g, "");
+}
+
+/** createdDatetime → epoch ms, read as local time like the manual payment page's dayjs. */
+function createdMs(created: AddedManualPayment["createdDatetime"]): number {
+	if (Array.isArray(created)) {
+		const [year, month = 1, day = 1, hour = 0, minute = 0, second = 0, nano = 0] =
+			created;
+		return new Date(
+			year,
+			month - 1,
+			day,
+			hour,
+			minute,
+			second,
+			Math.floor(nano / 1e6),
+		).getTime();
+	}
+	// A bare "YYYY-MM-DDTHH:mm:ss" parses as local time, as dayjs does.
+	return created ? new Date(created).getTime() : NaN;
+}
+
+/**
+ * The receipt's file name, built exactly as the manual payment page does:
+ * {receiptDate}_{amount, 2dp}_{ic}_{name}_{createdMs}.pdf.
+ *
+ * Null when createdDatetime is missing or unreadable: without it the name
+ * wouldn't match the saved row, so the receipt couldn't be tied to it.
+ */
+export function receiptFileName({
+	receiptDate,
+	amount,
+	ic,
+	name,
+	created,
+}: {
+	/** "YYYY-MM-DD". */
+	receiptDate: string;
+	amount: number;
+	ic: string;
+	name: string;
+	created: AddedManualPayment["createdDatetime"];
+}): string | null {
+	const ms = createdMs(created);
+	if (!Number.isFinite(ms)) return null;
+	return `${receiptDate}_${amount.toFixed(2)}_${ic}_${sanitizeNameForFilename(name)}_${ms}.pdf`;
+}
+
 /** How a payment settles the account — `outcome` when type is PAYMENT. */
 export const PAYMENT_OUTCOMES: OutcomeOption[] = [
 	{ code: "PS", label: "Partial Settlement" },
 	{ code: "FS", label: "Full Settlement" },
-	{ code: "SETTLE", label: "Paid Full Settlement" },
+	{ code: "SETTLE", label: "Paid Balance Settlement" },
 	{ code: "NA", label: "Already Paid All Arrears" },
 	{ code: "PAID", label: "Paid Any Amount for the Current Month" },
 	{ code: "MDI", label: "Malaysian Department of Insolvency" },
@@ -779,6 +907,58 @@ export type TotalSettlementResponse = {
 	/** Last month in the window, "YYYY-MM". */
 	END_MONTH: string | null;
 	SETTLEMENT_AMOUNT: number | null;
+};
+
+/**
+ * Manual-payment split both case-figure endpoints return, summed from
+ * manual_payment_master_list by status.
+ */
+type ManualPaymentSplit = {
+	ENTITY: string;
+	D_NO: string;
+	OCCPN_GROUP: string | null;
+	MANUAL_CONFIRMED: number | null;
+	/** Status "Pending Finance". */
+	MANUAL_PENDING: number | null;
+	MANUAL_REJECTED: number | null;
+	/** Confirmed + pending + rejected. */
+	MANUAL_TOTAL: number | null;
+};
+
+/**
+ * Response of /collection/query/dashboard/case-settlement-manual.
+ *
+ * Answers for a closed case; an unknown one comes back with the message
+ * CASE_SETTLEMENT_NOT_FOUND and no figures.
+ */
+export type CaseSettlementManualResponse = ManualPaymentSplit & {
+	TOTAL_SETTLEMENT_AMOUNT: number | null;
+	/** "YYYY-MM" of the latest generated settlement. */
+	LATEST_DEDUCTION_MTH: string | null;
+};
+
+/**
+ * Response of /collection/query/dashboard/case-outstanding-manual.
+ *
+ * Answers for an active case; an unknown one comes back with the message
+ * CASE_OUTSTANDING_NOT_FOUND and no figures.
+ */
+export type CaseOutstandingManualResponse = ManualPaymentSplit & {
+	/** Sum of SHORT across the repayment history. */
+	TOTAL_SHORT: number | null;
+	/** TOTAL_SHORT less confirmed manual payments. */
+	TOTAL_OUTSTANDING_CONFIRMED: number | null;
+	/** TOTAL_SHORT less every manual payment, whatever its status. */
+	TOTAL_OUTSTANDING_ALL: number | null;
+};
+
+/** The Overview tab's five stat cards; null where the case has no figure. */
+export type CaseFigures = {
+	outstanding: number | null;
+	manualConfirmed: number | null;
+	manualPending: number | null;
+	manualRejected: number | null;
+	manualTotal: number | null;
 };
 
 /** Settlement figure as the Overview tab renders it. */
@@ -912,6 +1092,8 @@ export type CallRemarkResponse = {
 	at: string;
 	/** Officer id. */
 	by: string;
+	/** Officer's name from collector_user; null when there is no match. */
+	by_name?: string | null;
 	/** The promise/payment/follow-up date the entry carries, "YYYY-MM-DD". */
 	date: string | null;
 	note: string | null;
@@ -984,6 +1166,25 @@ export function remarkLabel(remark: string): string {
 	return REMARK_LABELS[remark] ?? remark;
 }
 
+/**
+ * Wire shape of /service-collection/collection/query/dashboard/total-promise.
+ *
+ * One row per collector, over the cases whose latest outcome is PTP — a broken
+ * (BP) or paid promise no longer counts. Scoped to the caller: a collector gets
+ * their own row, an admin every collector's.
+ */
+export type TotalPromiseResponse = {
+	OFFICER_ID: string | null;
+	TOTAL_PROMISE_AMOUNT: number | null;
+	TOTAL_PROMISE_CASES: number | null;
+};
+
+/** The Total Promises card's figures, summed across the rows returned. */
+export type PromiseTotals = {
+	amount: number;
+	cases: number;
+};
+
 export type StatCard = {
 	key: string;
 	label: string;
@@ -991,7 +1192,7 @@ export type StatCard = {
 	caption: string;
 	/** Accent color for the leading icon chip. */
 	tone: "blue" | "amber" | "emerald" | "violet";
-	icon: "assigned" | "outstanding" | "settled" | "promises";
+	icon: "assigned" | "outstanding" | "paid" | "promises";
 };
 
 /**
@@ -1017,19 +1218,20 @@ export const stats: StatCard[] = [
 		icon: "outstanding",
 	},
 	{
-		key: "settled",
-		label: "Total Settled",
-		// Zero until an endpoint provides it — a placeholder figure here would
-		// read as real data.
+		// TOTAL_RECOVERED from dashboard/summary: confirmed manual payments on
+		// the caller's cases, all time.
+		key: "paid",
+		label: "Total Paid",
 		value: formatRM(0),
-		caption: "This month",
+		caption: "Confirmed payments",
 		tone: "emerald",
-		icon: "settled",
+		icon: "paid",
 	},
 	{
 		key: "promises",
 		label: "Total Promises",
-		// Zero until an endpoint provides it — see "settled" above.
+		// Zero until an endpoint provides it — a placeholder figure here would
+		// read as real data.
 		value: formatRM(0),
 		caption: "Upcoming",
 		tone: "violet",

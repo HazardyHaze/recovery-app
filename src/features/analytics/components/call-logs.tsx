@@ -15,6 +15,7 @@ import {
 	CALL_LOG_PAGE_SIZE,
 	type CallLog,
 } from "@/features/analytics/data";
+import { RecordingPlayerBar } from "@/features/analytics/components/recording-player";
 import { FILTERABLE_COLUMNS } from "@/features/analytics/filters";
 import {
 	applyFilters,
@@ -120,6 +121,10 @@ export function CallLogs({ logs }: CallLogsProps) {
 					}}
 				/>
 			</CardContent>
+
+			{/* Fixed-position, so where it sits in the tree doesn't matter; it lives
+			    here so leaving the table unmounts it and stops playback. */}
+			<RecordingPlayerBar />
 		</Card>
 	);
 }

@@ -1,5 +1,5 @@
 import { DashboardStatCards } from "@/features/dashboard/components/dashboard-stat-cards";
-import { AgingChart } from "@/features/dashboard/components/aging-chart";
+import { CollectorSummaryTable } from "@/features/dashboard/components/collector-summary-table";
 import { CollectionsTrendChart } from "@/features/dashboard/components/collections-trend-chart";
 import { ReasonBreakdownTable } from "@/features/dashboard/components/reason-breakdown-table";
 import { CallOutcomesChart } from "@/features/dashboard/components/call-outcomes-chart";
@@ -10,6 +10,7 @@ import {
 	type CollectionsMonth,
 	type ReasonGroup,
 	type CollectorRank,
+	type CollectorSummary,
 	type CallOutcomeShare,
 	type FollowUp,
 	type DashboardSummary,
@@ -20,6 +21,14 @@ import {
 type DashboardProps = {
 	/** Every KPI card in one payload; undefined if the call failed. */
 	summary?: DashboardSummary;
+	/**
+	 * The Total Outstanding card's figures, from the same call as Home's card
+	 * (dashboard/total-outstanding) so the two pages agree. Undefined if it
+	 * failed.
+	 */
+	outstanding?: { total: number; caseCount: number };
+	/** Summary Cases of Collector; undefined if the call failed. */
+	collectorSummary?: { rows: CollectorSummary[]; entities: string[] };
 	/** Monthly collections by entity; empty if the call failed. */
 	collectionsTrend?: { months: CollectionsMonth[]; entities: string[] };
 	/** Case counts by reason group and account type; empty if the call failed. */
@@ -34,6 +43,8 @@ type DashboardProps = {
 
 export function Dashboard({
 	summary,
+	outstanding,
+	collectorSummary,
 	collectionsTrend,
 	reasonBreakdown,
 	topCollectors,
@@ -52,17 +63,18 @@ export function Dashboard({
 			tone?: DashboardStat["tone"];
 		}
 	> = {};
-	if (summary) {
-		// Rising debt is bad, falling is good — the opposite of the other cards,
-		// so the tone is inverted rather than keyed off direction alone.
-		const outstandingUp = summary.totalOutstandingChangePct >= 0;
+	// Total Outstanding comes from Home's call, not the summary, so both pages
+	// show one figure. No month-over-month chip: the summary's change is
+	// measured against its own total, which this card no longer shows, so the
+	// chip would describe a different number than the one beside it.
+	if (outstanding) {
 		statOverrides.outstanding = {
-			value: formatCompactRM(summary.totalOutstanding),
-			sub: `${summary.outstandingAccounts.toLocaleString()} accounts`,
-			deltaLabel: `${Math.abs(summary.totalOutstandingChangePct).toFixed(1)}% from last month`,
-			trend: outstandingUp ? "up" : "down",
-			tone: outstandingUp ? "bad" : "good",
+			value: formatCompactRM(outstanding.total),
+			sub: `${outstanding.caseCount.toLocaleString()} accounts`,
+			deltaLabel: "",
 		};
+	}
+	if (summary) {
 		// COLLECTION_RATE is MONTH_RECEIVED / MONTH_DUE — verified against three
 		// payloads, differing only by the backend's rounding. Computing it here
 		// keeps the headline and the bar from disagreeing by a rounding step.
@@ -130,7 +142,10 @@ export function Dashboard({
 		<div className="flex flex-col gap-4">
 			<DashboardStatCards overrides={statOverrides} />
 			<div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-				<AgingChart />
+				<CollectorSummaryTable
+					rows={collectorSummary?.rows}
+					entities={collectorSummary?.entities}
+				/>
 				<CollectionsTrendChart
 					months={collectionsTrend?.months}
 					entities={collectionsTrend?.entities}

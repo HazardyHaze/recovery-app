@@ -80,6 +80,11 @@ export const COLUMNS: ColumnDef[] = [
 		width: 120,
 		sortBy: (row: CallLog) => row.status,
 	},
+	// Beside Status, so the play button sits next to whether the call
+	// connected, within reach without scrolling across.
+	// No `sortBy`: ordering by a URL is meaningless. Filter by "Recording"
+	// instead, which buckets to Available / None.
+	{ key: "recording", label: "Recording", width: 100 },
 	{
 		key: "duration",
 		label: "Duration",
@@ -106,9 +111,6 @@ export const COLUMNS: ColumnDef[] = [
 		width: 150,
 		sortBy: (row: CallLog) => row.hangupCause,
 	},
-	// No `sortBy`: ordering by a URL is meaningless. Filter by "Recording"
-	// instead, which buckets to Available / None.
-	{ key: "recording", label: "Recording", width: 100 },
 ];
 
 type CallLogTableProps = {
@@ -185,7 +187,7 @@ export function CallLogTable({
 					className="ml-auto"
 					columns={COLUMNS}
 					hidden={hidden}
-					onApply={setHidden}
+					onChange={setHidden}
 					onReset={resetColumns}
 				/>
 			</div>

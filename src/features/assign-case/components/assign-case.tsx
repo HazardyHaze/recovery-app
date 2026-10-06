@@ -34,9 +34,25 @@ type AssignCaseProps = {
 	options: AssignCaseOptions;
 	/** Why the server-side fetch failed, shown inline rather than only logged. */
 	loadError?: string | null;
+	/**
+	 * The Unassigned Case tab: only cases with no collector, no reason and no
+	 * account type. A row that gains any of them on save drops out of the list,
+	 * so the page works as a queue that empties as cases are assigned.
+	 */
+	unassignedOnly?: boolean;
 };
 
-export function AssignCase({ cases, options, loadError }: AssignCaseProps) {
+/** No collector, reason or account type yet — the Unassigned Case queue. */
+function isUnassigned(row: AssignCaseRow): boolean {
+	return !row.officerId.trim() && !row.reason && !row.acctType;
+}
+
+export function AssignCase({
+	cases,
+	options,
+	loadError,
+	unassignedOnly = false,
+}: AssignCaseProps) {
 	const { data: session } = useSession();
 	const [entity, setEntity] = useState<Entity>(DEFAULT_ENTITY);
 	const [rows, setRows] = useState<AssignCaseRow[] | null>(cases);
@@ -67,7 +83,9 @@ export function AssignCase({ cases, options, loadError }: AssignCaseProps) {
 		}
 	};
 
-	const all = rows ?? [];
+	// assign-case/list already holds only cases with no reason and no account
+	// type; the Unassigned tab narrows that to those with no collector either.
+	const all = unassignedOnly ? (rows ?? []).filter(isUnassigned) : (rows ?? []);
 
 	// Filtered client-side: the endpoint takes no search parameter, and the
 	// whole entity is already in memory.
@@ -113,7 +131,7 @@ export function AssignCase({ cases, options, loadError }: AssignCaseProps) {
 			<Card className="flex min-h-0 flex-1 flex-col gap-0 py-0">
 				<CardHeader className="flex flex-row items-center justify-between gap-2 border-b py-3">
 					<h2 className="text-sm font-semibold">
-						Assign Case{" "}
+						{unassignedOnly ? "Unassigned Case" : "Assign Case"}{" "}
 						<span className="text-muted-foreground tabular-nums">
 							({total.toLocaleString()})
 						</span>

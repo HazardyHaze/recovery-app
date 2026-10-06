@@ -22,6 +22,7 @@ import type {
 	CallStat,
 	CallTrend,
 	CallsPerDayPoint,
+	CallsPerOfficer,
 	OfficerCalls,
 	WeekDay,
 	WeeklyDuration,
@@ -231,22 +232,87 @@ function buildCallsPerDay(entries: CallLogResponse[]): CallsPerDayPoint[] {
 		}));
 }
 
+/**
+ * Display names for call-log officer ids the backend can't name, keyed by the
+ * id's local part (before "@"), lowercase.
+ *
+ * A stopgap: these officers' login ids don't match their collector_user row,
+ * so the call list comes back without OFFICER_NAME for them. Remove an entry
+ * once the data is fixed and the backend names them itself — a name from the
+ * backend always wins over this list.
+ */
+const OFFICER_NAME_OVERRIDES: Record<string, string> = {
+	atiqah: "NOR ATIQAH",
+};
+
+/**
+ * The officer's name, else their id. Ids arrive as email addresses, and the
+ * domain is noise on a chart or in a cell, so only the local part is kept.
+ */
+function officerLabel(row: CallLogResponse): string {
+	if (row.OFFICER_NAME) return row.OFFICER_NAME;
+	const localPart = (row.OFFICER_ID || "").split("@")[0];
+	return OFFICER_NAME_OVERRIDES[localPart.trim().toLowerCase()] ?? localPart;
+}
+
 /** Busiest six officers by call volume. */
-function buildCallsPerOfficer(entries: CallLogResponse[]): OfficerCalls[] {
+function tallyOfficers(entries: CallLogResponse[]): OfficerCalls[] {
 	const byOfficer = new Map<string, OfficerCalls>();
 
 	for (const row of entries) {
-		// Officer ids arrive as email addresses; the domain is noise on a chart.
-		const name = (row.OFFICER_ID || "Unknown").split("@")[0];
-		const officer = byOfficer.get(name) ?? { name, total: 0, connected: 0 };
+		const name = officerLabel(row) || "Unknown";
+		const officer = byOfficer.get(name) ?? {
+			name,
+			officerId: row.OFFICER_ID ?? "",
+			total: 0,
+			connected: 0,
+		};
 		officer.total += 1;
 		if (row.ANSWERED_AT) officer.connected += 1;
 		byOfficer.set(name, officer);
 	}
 
-	return [...byOfficer.values()]
-		.sort((a, b) => b.total - a.total)
-		.slice(0, 6);
+	// Uncapped: the card scrolls, and a per-day view would otherwise hide
+	// whoever was quiet that day.
+	return [...byOfficer.values()].sort((a, b) => b.total - a.total);
+}
+
+/**
+ * Calls per officer, all-time and for each KL day that has calls.
+ *
+ * Today is always present, even with no calls yet, because it is the card's
+ * default view — an empty today should read "no calls today", not silently
+ * fall back to some earlier day.
+ */
+function buildCallsPerOfficer(
+	entries: CallLogResponse[],
+	now: Date,
+): CallsPerOfficer {
+	const byDay = new Map<string, CallLogResponse[]>();
+	for (const row of entries) {
+		const at = row.CREATED_AT ? toLocal(row.CREATED_AT) : null;
+		if (!at) continue;
+		const key = at.toISOString().slice(0, 10);
+		const rows = byDay.get(key) ?? [];
+		rows.push(row);
+		byDay.set(key, rows);
+	}
+
+	const today = now.toISOString().slice(0, 10);
+	if (!byDay.has(today)) byDay.set(today, []);
+
+	return {
+		total: tallyOfficers(entries),
+		today,
+		// Newest first — the order the card steps back through.
+		days: [...byDay.entries()]
+			.sort(([a], [b]) => b.localeCompare(a))
+			.map(([key, rows]) => ({
+				key,
+				label: dayLabel(key),
+				officers: tallyOfficers(rows),
+			})),
+	};
 }
 
 /**
@@ -305,8 +371,8 @@ function buildLogs(entries: CallLogResponse[]): CallLog[] {
 				// Blank ids would collide as React keys; fall back to the call's
 				// position, which is unique within one response.
 				id: row.CALL_ID,
-				// Officer ids arrive as email addresses; the domain is noise in a cell.
-				officer: (row.OFFICER_ID || "").split("@")[0],
+				officer: officerLabel(row),
+				officerId: row.OFFICER_ID ?? "",
 				customerName: row.CUSTOMER_NAME,
 				phoneNumber: row.PHONE_NUMBER,
 				status: row.STATUS,
@@ -362,6 +428,54 @@ function buildWeekly(entries: CallLogResponse[], now: Date): WeeklyDuration {
 	return { total, days };
 }
 
+/** Rows per page the calls/list endpoint returns; a shorter page is the last. */
+const CALLS_PAGE_SIZE = 500;
+
+/**
+ * How many pages a per-customer lookup will read before giving up — 10,000
+ * calls. The endpoint cannot filter, so without a cap a very long log would
+ * mean an unbounded run of requests every time a case's tab opens.
+ */
+const MAX_CALL_PAGES = 20;
+
+/**
+ * Every call placed to one customer — the Call Logs tab on a case.
+ *
+ * POST /service-collection/collection/query/supabase/calls/list?page=N
+ *
+ * The endpoint takes no customer filter, only a page number, so this reads
+ * pages newest-first until one comes back short and keeps the rows whose
+ * CUSTOMER_ID matches. Calls are placed with the customer's NRIC as
+ * customer_id, so that is what is matched on.
+ */
+export async function getCustomerCallLogs(
+	nric: string,
+	accessToken?: string,
+): Promise<CallLog[]> {
+	const target = nric.trim();
+	const matches: CallLogResponse[] = [];
+
+	for (let page = 0; page < MAX_CALL_PAGES; page++) {
+		const rows = await api.post<CallLogResponse[]>(
+			`${BASE}/collection/query/supabase/calls/list?page=${page}`,
+			undefined,
+			{ accessToken },
+		);
+		if (!Array.isArray(rows)) {
+			throw new Error(
+				`calls/list did not return an array; got ${typeof rows}`,
+			);
+		}
+
+		for (const row of rows) {
+			if ((row.CUSTOMER_ID ?? "").trim() === target) matches.push(row);
+		}
+		if (rows.length < CALLS_PAGE_SIZE) break;
+	}
+
+	return buildLogs(matches);
+}
+
 /**
  * Every figure on the Overview page, derived from the call log.
  *
@@ -395,7 +509,7 @@ export async function getCallAnalytics(
 		stats: buildStats(rows, now),
 		callsPerDay: buildCallsPerDay(rows),
 		callsTotal: rows.length,
-		callsPerOfficer: buildCallsPerOfficer(rows),
+		callsPerOfficer: buildCallsPerOfficer(rows, now),
 		weekly: buildWeekly(rows, now),
 		logs: buildLogs(rows),
 	};

@@ -7,8 +7,10 @@ import {
 	getCollectionsTrend,
 	getDashboardSummary,
 	getReasonBreakdown,
+	getSummaryCases,
 	getTopCollectors,
 } from "@/features/dashboard/api";
+import { getOutstandingSummary } from "@/features/home/api";
 
 export default async function DashboardPage() {
 	const session = await getServerSession(authOptions);
@@ -18,6 +20,8 @@ export default async function DashboardPage() {
 	// A failure degrades that one card instead of blanking the page.
 	const [
 		summary,
+		outstanding,
+		collectorSummary,
 		collectionsTrend,
 		reasonBreakdown,
 		topCollectors,
@@ -25,6 +29,15 @@ export default async function DashboardPage() {
 	] = await Promise.all([
 		getDashboardSummary(accessToken).catch((error) => {
 			console.error("Could not load dashboard summary", error);
+			return undefined;
+		}),
+		// The same call Home's Total Outstanding card uses, so the two agree.
+		getOutstandingSummary(accessToken).catch((error) => {
+			console.error("Could not load outstanding summary", error);
+			return undefined;
+		}),
+		getSummaryCases(accessToken).catch((error) => {
+			console.error("Could not load summary cases", error);
 			return undefined;
 		}),
 		getCollectionsTrend(accessToken).catch((error) => {
@@ -49,6 +62,8 @@ export default async function DashboardPage() {
 		<AppShell>
 			<Dashboard
 				summary={summary}
+				outstanding={outstanding}
+				collectorSummary={collectorSummary}
 				collectionsTrend={collectionsTrend}
 				reasonBreakdown={reasonBreakdown}
 				topCollectors={topCollectors}

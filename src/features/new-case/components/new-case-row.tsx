@@ -135,11 +135,11 @@ export function NewCaseRow({ row, index, columnKeys }: NewCaseRowProps) {
 							<AvatarFallback
 								className={cn("text-[0.625rem]", toneFor(row.officerId))}
 							>
-								{initials(row.officerId)}
+								{initials(row.officerName)}
 							</AvatarFallback>
 						</Avatar>
 						<span className="truncate" title={row.officerId}>
-							{row.officerId}
+							{row.officerName}
 						</span>
 					</span>
 				) : (

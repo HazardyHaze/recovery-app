@@ -13,16 +13,18 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { DataFilter } from "@/components/ui/data-filter";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { useSidebar } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
-import { activeFilterCount, type FilterState } from "@/hooks/use-data-filter";
+import {
+	activeFilterCount,
+	type FilterColumn,
+	type FilterState,
+} from "@/hooks/use-data-filter";
 import {
 	formatRM,
 	initials,
 	remarkLabel,
 	type AssignedCase,
 } from "@/features/home/data";
-import { ACCOUNT_FILTER_COLUMNS } from "@/features/home/filters";
 
 type AccountListProps = {
 	/** The current page's rows, not the whole set. */
@@ -43,6 +45,8 @@ type AccountListProps = {
 	onFiltersChange: (filters: FilterState) => void;
 	/** Every assigned case, so the filter offers values beyond this page. */
 	allCases: AssignedCase[];
+	/** The filter columns in force — the parent's, so panel and filtering agree. */
+	filterColumns: FilterColumn<AssignedCase>[];
 };
 
 export function AccountList({
@@ -58,31 +62,17 @@ export function AccountList({
 	filters,
 	onFiltersChange,
 	allCases,
+	filterColumns,
 }: AccountListProps) {
-	// Read in JS rather than CSS: the sidebar marks its state on an element this
-	// card is not a sibling of, so `peer-*` cannot reach it from here.
-	const { state } = useSidebar();
-
 	return (
 		<Card className="flex h-full flex-col gap-0 overflow-hidden py-0">
 			<CardHeader className="flex flex-row items-center gap-2 border-b py-3">
-				{/* shrink-0 keeps the heading whole so the input takes the leftover
-				    width instead. */}
-				<h2 className="shrink-0 text-sm font-semibold">My Accounts</h2>
 				{/* Searches every assigned case, not just the page in view: the whole
 				    set is in memory, so a match on page 40 still surfaces.
 
-				    The heading, input and filter button share one row, so the cap
-				    tracks how much width the card has: tight while the app sidebar is
-				    expanded, wider once collapsing hands the space back. min-w-0 lets
-				    the input shrink further in a narrow window rather than push the
-				    heading out. */}
-				<div
-					className={cn(
-						"relative ml-auto min-w-0 flex-1",
-						state === "expanded" ? "max-w-32" : "max-w-50",
-					)}
-				>
+				    The input takes whatever width the filter button leaves; min-w-0
+				    lets it shrink in a narrow window rather than push the button out. */}
+				<div className="relative min-w-0 flex-1">
 					<Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
 					<Input
 						className="h-8 pl-8"
@@ -94,7 +84,7 @@ export function AccountList({
 				{/* Single column: this list sits in a narrow sidebar, where the
 				    two-column grid the wide tables use would not fit. */}
 				<DataFilter
-					columns={ACCOUNT_FILTER_COLUMNS}
+					columns={filterColumns}
 					filters={filters}
 					onChange={onFiltersChange}
 					rows={allCases}
@@ -118,7 +108,7 @@ export function AccountList({
 					) : cases.length === 0 ? (
 						// An over-narrow filter is a dead end unless the user is told the
 						// filter — not the caseload — is what emptied the list.
-						activeFilterCount(filters, ACCOUNT_FILTER_COLUMNS) > 0 ? (
+						activeFilterCount(filters, filterColumns) > 0 ? (
 							<div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
 								<p className="text-sm text-muted-foreground">
 									No accounts match the current filters.

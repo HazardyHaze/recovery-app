@@ -95,6 +95,8 @@ export type ReasonGroup = {
  */
 export type TopCollectorsResponse = {
 	OFFICER_ID: string;
+	/** Collector's display name; null when collector_user has no match. */
+	OFFICER_NAME?: string | null;
 	TOTAL_COLLECTED: number;
 	RANK: number;
 };
@@ -287,11 +289,38 @@ export const dashboardStats: DashboardStat[] = [
 	},
 ];
 
-export type AgingBucket = {
-	bucket: string;
-	amount: number;
-	/** Tone from healthy (recent) to critical (old). */
-	tone: "healthy" | "watch" | "warning" | "serious" | "critical";
+/**
+ * Wire shape of one row from
+ * /service-collection/collection/query/dashboard/summary-cases.
+ *
+ * One row per collector. Besides the fixed keys, every entity that appears
+ * for any collector is its own key holding that collector's case count (AIMD,
+ * JADI, JP, KWW …), present on every row — 0 where they have none. Settled
+ * (NA) cases are excluded from every figure.
+ */
+export type SummaryCasesResponse = {
+	/** Blank for cases nobody is assigned to. */
+	OFFICER_ID: string;
+	OFFICER_NAME?: string | null;
+	/** Cases across every entity. */
+	TOTAL: number;
+	/** Distinct D_NO — lower than TOTAL when a borrower holds several loans. */
+	TOTAL_DNO: number;
+	/** Arrears (SHORT) on the collector's cases that still owe; may arrive as text. */
+	TOTAL_OUTSTANDING: number | string | null;
+} & Record<string, number | string | null | undefined>;
+
+/** One collector's row in the Summary Cases of Collector table. */
+export type CollectorSummary = {
+	/** OFFICER_ID, or "unassigned" — also the React key. */
+	id: string;
+	/** Name, else id; "Unassigned" for the blank-id row. */
+	name: string;
+	/** Case count per entity code. */
+	byEntity: Record<string, number>;
+	cases: number;
+	borrowers: number;
+	outstanding: number;
 };
 
 /** Summary shown in the aging chart's "Report" side panel. */

@@ -9,6 +9,9 @@
 
 export { Dashboard as AccountsDashboard } from "./components/dashboard";
 
+/** Home's data and actions in the NA Cases layout — the Home (Temporary) tab. */
+export { HomeTemp } from "./components/home-temp";
+
 /**
  * The detail pane, for the standalone `/account/[entity]/[accountNo]` route.
  *

@@ -4,3 +4,5 @@
  */
 
 export { Overview } from "./components/overview";
+export { CallLogs } from "./components/call-logs";
+export { getCustomerCallLogs } from "./api";

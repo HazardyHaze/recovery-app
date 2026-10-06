@@ -1,11 +1,12 @@
 "use client";
 
 import { Fragment } from "react";
-import { PlayCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { CollectorAvatar } from "@/components/ui/collector-avatar";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { recordingPath } from "@/lib/routes";
+import { RecordingButton } from "@/features/analytics/components/recording-player";
 import {
 	formatCallTime,
 	formatDuration,
@@ -67,8 +68,17 @@ export function CallLogRow({ row, index, columnKeys }: CallLogRowProps) {
 			</TableCell>
 		),
 		officer: (
-			<TableCell className="truncate" title={row.officer || undefined}>
-				{orDash(row.officer)}
+			<TableCell title={row.officer || undefined}>
+				{/* The collector's badge, in the same colour as on the case lists,
+				    so whose call each row is reads at a glance. */}
+				{row.officerId || row.officer ? (
+					<span className="flex min-w-0 items-center gap-2">
+						<CollectorAvatar id={row.officerId} name={row.officer} />
+						<span className="truncate">{row.officer}</span>
+					</span>
+				) : (
+					orDash(null)
+				)}
 			</TableCell>
 		),
 		phoneNumber: (
@@ -127,20 +137,16 @@ export function CallLogRow({ row, index, columnKeys }: CallLogRowProps) {
 		recording: (
 			<TableCell>
 				{href ? (
-					// Points at our own route, not S3: the bucket is private, so the
-					// route signs a short-lived link and redirects. A plain anchor
-					// rather than next/link — this leaves the app for a new tab, so
-					// there is nothing to prefetch.
-					<a
-						href={href}
-						target="_blank"
-						rel="noopener noreferrer"
-						title="Play recording in a new tab"
-						className="inline-flex items-center gap-1 rounded-sm text-(--sidebar-accent) underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-(--sidebar-accent) focus-visible:outline-none"
-					>
-						<PlayCircle className="size-4 shrink-0" />
-						<span className="sr-only">Play recording</span>
-					</a>
+					// Plays in place. For a bucket key the source is our own route,
+					// not S3: the bucket is private, so the route signs a short-lived
+					// link and redirects.
+					<RecordingButton
+						src={href}
+						// Names the recording in the player bar.
+						label={[row.customerName, formatCallTime(row.createdAt)]
+							.filter(Boolean)
+							.join(" · ")}
+					/>
 				) : (
 					orDash(null)
 				)}

@@ -45,6 +45,7 @@ import {
 	type ActivityKind,
 	type CaseClassificationOptions,
 	type CaseDetail,
+	type CaseFigures,
 	type CustomerInfoSection,
 	type DetailField,
 	type LoanApplicationRow,
@@ -62,12 +63,14 @@ import { CallNumberPicker } from "@/features/home/components/call-number-picker"
 import { ClassificationChip } from "@/features/home/components/classification-chip";
 import { saveCaseClassification } from "@/features/home/api";
 import { AddUpdateDrawer } from "@/features/home/components/add-update-drawer";
+import { CustomerCallLogs } from "@/features/home/components/customer-call-logs";
 
 const TABS = [
 	"Overview",
 	"Application History",
 	"Loan Overview",
 	"Customer Info",
+	"Call Logs",
 ];
 
 /** Icon per activity kind, for the Updates & Activity timeline. */
@@ -585,6 +588,15 @@ function LiveCustomerInfo({ sections }: { sections: CustomerInfoSection[] }) {
 	);
 }
 
+/** A stat card's figure: an ellipsis while loading, a dash when there is none. */
+function figureValue(
+	amount: number | null | undefined,
+	isLoading?: boolean,
+): string {
+	if (isLoading) return "…";
+	return typeof amount === "number" ? formatRM(amount) : "—";
+}
+
 function MiniStat({
 	label,
 	value,
@@ -633,6 +645,10 @@ type AccountDetailProps = {
 	customerInfo?: CustomerInfoSection[];
 	/** What it would cost to close the case; null when there is no figure. */
 	settlement?: Settlement | null;
+	/** Outstanding, settlement and manual-payment figures — the stat cards. */
+	figures?: CaseFigures | null;
+	/** True while the stat-card figures are in flight; they load separately. */
+	figuresLoading?: boolean;
 	/** Why the account fell into collections — the first header chip. */
 	reason?: string | null;
 	/** How the account is failing — the second header chip. */
@@ -661,6 +677,8 @@ export function AccountDetail({
 	onRemarkChange,
 	customerInfo = [],
 	settlement,
+	figures,
+	figuresLoading,
 	reason,
 	acctType,
 	classificationOptions,
@@ -908,30 +926,38 @@ export function AccountDetail({
 					className="flex-1 space-y-4 overflow-y-auto p-4 md:p-5"
 				>
 					{/* Mini stats */}
-					{/* The loan search carries no balances — these stay at zero until an
-					    endpoint provides them, rather than showing mock amounts. */}
-					<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+					{/* A dash rather than RM 0.00 where the case has no figure: the
+					    outstanding endpoint only knows active cases, and zero would read
+					    as "nothing owed". No settled card — the Settlement Amount box
+					    below already shows that figure. */}
+					<div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
 						<MiniStat
 							label="Outstanding Amount"
-							value={formatRM(0)}
-							caption="Pending endpoint"
+							value={figureValue(figures?.outstanding, figuresLoading)}
+							caption="After confirmed payments"
 							tone="destructive"
 						/>
 						<MiniStat
-							label="Total Settled"
-							value={formatRM(0)}
-							caption="Pending endpoint"
+							label="Manual Confirmed"
+							value={figureValue(figures?.manualConfirmed, figuresLoading)}
+							caption="Manual payments"
 							tone="emerald"
 						/>
 						<MiniStat
-							label="Last Payment"
-							value={formatRM(0)}
-							caption="Pending endpoint"
+							label="Manual Pending"
+							value={figureValue(figures?.manualPending, figuresLoading)}
+							caption="Pending finance"
 						/>
 						<MiniStat
-							label="Next Promise"
-							value={formatRM(0)}
-							caption="Pending endpoint"
+							label="Manual Rejected"
+							value={figureValue(figures?.manualRejected, figuresLoading)}
+							caption="Manual payments"
+							tone="destructive"
+						/>
+						<MiniStat
+							label="Manual Total"
+							value={figureValue(figures?.manualTotal, figuresLoading)}
+							caption="All statuses"
 						/>
 					</div>
 
@@ -1127,6 +1153,22 @@ export function AccountDetail({
 						<LiveCustomerInfo sections={customerInfo} />
 					)}
 				</TabsContent>
+
+				<TabsContent
+					value="Call Logs"
+					className="flex-1 overflow-y-auto p-4 md:p-5"
+				>
+					{isLoading ? (
+						<Skeleton className="h-[40rem] rounded-xl" />
+					) : nric ? (
+						<CustomerCallLogs nric={nric} />
+					) : (
+						<EmptyState
+							variant="boxed"
+							message="No IC on this case, so its calls can't be matched."
+						/>
+					)}
+				</TabsContent>
 			</Tabs>
 
 			<AddUpdateDrawer
@@ -1134,6 +1176,14 @@ export function AccountDetail({
 				onOpenChange={setUpdateOpen}
 				author={session?.user?.name ?? ""}
 				rowId={rowId}
+				// Who a Payment is recorded against: the manual-payment endpoint
+				// files it by entity, D_NO, IC and name.
+				customer={{
+					entity: detail?.entity ?? "",
+					accountNo,
+					nric,
+					name,
+				}}
 				// Re-read rather than prepend the optimistic entry: the endpoint is
 				// the source of truth for what was actually stored.
 				onSubmit={() => refreshActivity()}

@@ -22,8 +22,10 @@ import type {
 	CallOutcomeShare,
 	CallOutcomesResponse,
 	CollectorRank,
+	CollectorSummary,
 	DashboardSummary,
 	DashboardSummaryResponse,
+	SummaryCasesResponse,
 	TopCollectorsResponse,
 } from "@/features/dashboard/data";
 
@@ -79,6 +81,68 @@ export async function getDashboardSummary(
 		overduePromiseCount: row.OVERDUE_PROMISE_COUNT,
 		asOf: row.AS_OF,
 	};
+}
+
+/** The keys on a summary-cases row that aren't an entity's case count. */
+const SUMMARY_FIXED_KEYS = new Set([
+	"OFFICER_ID",
+	"OFFICER_NAME",
+	"TOTAL",
+	"TOTAL_DNO",
+	"TOTAL_OUTSTANDING",
+]);
+
+/** A count or amount the backend may send as a number or numeric text. */
+function toNumber(value: unknown): number {
+	const parsed = typeof value === "number" ? value : Number(value);
+	return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * Cases, borrowers and arrears per collector, with the case count split by
+ * entity — the Summary Cases of Collector table.
+ *
+ * POST /service-collection/collection/query/dashboard/summary-cases
+ *
+ * Scoped by the backend: an admin gets every collector, a collector their own
+ * row. Entities are whatever keys the rows carry beyond the fixed ones, so a
+ * new entity becomes a column with no code change.
+ */
+export async function getSummaryCases(
+	accessToken?: string,
+): Promise<{ rows: CollectorSummary[]; entities: string[] }> {
+	const result = await api.post<SummaryCasesResponse[]>(
+		`${BASE}/collection/query/dashboard/summary-cases`,
+		undefined,
+		{ accessToken },
+	);
+	const list = Array.isArray(result) ? result : [];
+
+	// Union across rows in the order the backend sends them (it sorts by entity).
+	const entities: string[] = [];
+	for (const row of list) {
+		for (const key of Object.keys(row)) {
+			if (!SUMMARY_FIXED_KEYS.has(key) && !entities.includes(key)) {
+				entities.push(key);
+			}
+		}
+	}
+
+	const rows = list.map((row) => {
+		const officerId = (row.OFFICER_ID ?? "").trim();
+		return {
+			id: officerId || "unassigned",
+			name: officerId ? (row.OFFICER_NAME ?? officerId) : "Unassigned",
+			byEntity: Object.fromEntries(
+				entities.map((entity) => [entity, toNumber(row[entity])]),
+			),
+			cases: toNumber(row.TOTAL),
+			borrowers: toNumber(row.TOTAL_DNO),
+			outstanding: toNumber(row.TOTAL_OUTSTANDING),
+		};
+	});
+
+	return { rows, entities };
 }
 
 /**
@@ -168,7 +232,10 @@ const AVATARS = [3, 6, 5, 16, 1, 8, 12, 2, 4, 7, 9, 10].map(
 	(n) => `${AVATAR_CDN}/avatar-${n}.png`,
 );
 
-/** "jp_recovery_1" → "JP Recovery 1"; blank ids become "Unassigned". */
+/**
+ * Fallback display name when a row has no OFFICER_NAME:
+ * "jp_recovery_1" → "JP Recovery 1"; blank ids become "Unassigned".
+ */
 function officerName(officerId: string): string {
 	const trimmed = officerId.trim();
 	if (!trimmed) return "Unassigned";
@@ -211,7 +278,7 @@ export async function getTopCollectors(
 		return {
 			// Blank ids would collide as React keys; fall back to the rank.
 			id: row.OFFICER_ID.trim() || `unassigned-${row.RANK ?? index}`,
-			name: officerName(row.OFFICER_ID),
+			name: row.OFFICER_NAME ?? officerName(row.OFFICER_ID),
 			collected: row.TOTAL_COLLECTED,
 			rank: row.RANK ?? index + 1,
 			avatar: AVATARS[index % AVATARS.length],
