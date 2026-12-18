@@ -9,6 +9,7 @@ import {
 	Table,
 	TableBody,
 	TableCell,
+	TableHead,
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
@@ -22,6 +23,7 @@ import { cn } from "@/lib/utils";
 import {
 	CASES_PAGE_SIZE,
 	formatRM,
+	formatUpdatedAt,
 	remarkLabel,
 	type AssignedCase,
 } from "@/features/home/data";
@@ -56,11 +58,24 @@ export const HOME_TEMP_COLUMNS: ColumnDef[] = [
 		sortBy: (row: AssignedCase) => row.entity,
 	},
 	{
+		key: "blCode",
+		label: "BL Code",
+		width: 90,
+		sortBy: (row: AssignedCase) => row.blCode,
+	},
+	{
 		key: "aging",
 		label: "Aging Since",
 		width: 110,
 		// The raw "YYYY-MM", not the "Dec 2021" label, so it sorts by date.
 		sortBy: (row: AssignedCase) => row.agingStart,
+	},
+	{
+		key: "disbursedDate",
+		label: "Disbursement Date",
+		width: 140,
+		// "YYYY-MM-DD" sorts as a date.
+		sortBy: (row: AssignedCase) => row.disbursedDate,
 	},
 	{
 		key: "remark",
@@ -75,11 +90,38 @@ export const HOME_TEMP_COLUMNS: ColumnDef[] = [
 		sortBy: (row: AssignedCase) => row.callOutcome,
 	},
 	{
+		key: "reason",
+		label: "Reason",
+		width: 150,
+		// OCCPN_GROUP — why the account fell into collections, e.g. RESIGNED.
+		sortBy: (row: AssignedCase) => row.reason,
+	},
+	{
 		key: "outstanding",
 		label: "Outstanding",
 		width: 130,
 		align: "right",
 		sortBy: (row: AssignedCase) => row.outstanding,
+	},
+	{
+		key: "loanAmount",
+		label: "Loan Amount",
+		width: 140,
+		align: "right",
+		sortBy: (row: AssignedCase) => row.loanAmount,
+	},
+	{
+		key: "settlement",
+		label: "Settlement Amount",
+		width: 150,
+		align: "right",
+		sortBy: (row: AssignedCase) => row.settlement,
+	},
+	{
+		key: "address",
+		label: "Customer Full Address",
+		width: 280,
+		sortBy: (row: AssignedCase) => row.fullAddress,
 	},
 	{
 		key: "officer",
@@ -90,6 +132,34 @@ export const HOME_TEMP_COLUMNS: ColumnDef[] = [
 	// No header text: a narrow affordance column marking rows as openable.
 	{ key: "open", label: "", width: 40 },
 ];
+
+/** New Case: the same columns, with when each case was assigned after Officer. */
+export const NEW_CASE_COLUMNS: ColumnDef[] = HOME_TEMP_COLUMNS.flatMap((column) =>
+	column.key === "officer"
+		? [
+				column,
+				{
+					key: "assignedAt",
+					label: "Assigned At",
+					width: 170,
+					// "YYYY-MM-DD HH:mm:ss" sorts as a time.
+					sortBy: (row: AssignedCase) => row.assignedAt,
+				},
+			]
+		: [column],
+);
+
+/** "2022-01-15" → "15 Jan 2022"; anything unparseable is shown as it came. */
+function formatDisbursedDate(value: string | null): string | null {
+	if (!value) return null;
+	const [year, month, day] = value.split("-").map(Number);
+	if (!year || !month || !day) return value;
+	return new Date(year, month - 1, day).toLocaleDateString("en-GB", {
+		day: "numeric",
+		month: "short",
+		year: "numeric",
+	});
+}
 
 /** A muted dash wherever the payload carries nothing. */
 function orDash(value: string | null | undefined) {
@@ -112,6 +182,10 @@ type HomeTempTableProps = {
 	sort: SortState;
 	onSortChange: (key: string) => void;
 	visibleColumns: ColumnDef[];
+	/** Every column this list offers — HOME_TEMP_COLUMNS or NEW_CASE_COLUMNS. */
+	columns: ColumnDef[];
+	/** Where its column widths are remembered, one per list. */
+	storageKey: string;
 	/** The case whose detail panel is open, highlighted while it is. */
 	selectedId: string | null;
 	onSelect: (row: AssignedCase) => void;
@@ -128,15 +202,25 @@ export function HomeTempTable({
 	sort,
 	onSortChange,
 	visibleColumns,
+	columns,
+	storageKey,
 	selectedId,
 	onSelect,
 	empty,
 }: HomeTempTableProps) {
-	const { widths, setWidth } = useColumnWidths(HOME_TEMP_COLUMNS, "home-temp");
+	const { widths, setWidth } = useColumnWidths(columns, storageKey);
 
 	if (total === 0) return <>{empty}</>;
 
 	const columnKeys = visibleColumns.map((column) => column.key);
+
+	// Totals of the money columns over the rows on screen — this page, as
+	// searched, filtered and sorted. A case with no figure adds nothing.
+	const pageTotals: Partial<Record<string, number>> = {
+		outstanding: cases.reduce((sum, row) => sum + (row.outstanding ?? 0), 0),
+		loanAmount: cases.reduce((sum, row) => sum + (row.loanAmount ?? 0), 0),
+		settlement: cases.reduce((sum, row) => sum + (row.settlement ?? 0), 0),
+	};
 
 	return (
 		<>
@@ -154,6 +238,34 @@ export function HomeTempTable({
 						))}
 					</colgroup>
 					<TableHeader className="sticky top-0 z-10 bg-card">
+						{/* Page totals, above the column names: only the money columns
+						    carry one, and it covers the rows currently shown. */}
+						<TableRow className="border-b-0 hover:bg-transparent">
+							{visibleColumns.map((column, index) => {
+								const sum = pageTotals[column.key];
+								return (
+									<TableHead
+										key={column.key}
+										className={cn(
+											"h-8 text-xs font-semibold whitespace-nowrap tabular-nums",
+											column.key === "outstanding"
+												? "text-right text-destructive"
+												: "text-right text-foreground",
+										)}
+									>
+										{sum !== undefined ? (
+											<span title={`Total of the ${cases.length} cases on this page`}>
+												{formatRM(sum)}
+											</span>
+										) : index === 0 ? (
+											<span className="text-[0.6875rem] font-medium tracking-wider text-muted-foreground uppercase">
+												Σ
+											</span>
+										) : null}
+									</TableHead>
+								);
+							})}
+						</TableRow>
 						<TableRow className="[&>th]:text-[0.6875rem] [&>th]:font-semibold [&>th]:tracking-wider [&>th]:whitespace-nowrap [&>th]:text-muted-foreground [&>th]:uppercase">
 							{visibleColumns.map((column) => (
 								<ResizableHead
@@ -261,9 +373,15 @@ function HomeTempRow({
 				)}
 			</TableCell>
 		),
+		blCode: <TableCell className="truncate">{orDash(row.blCode)}</TableCell>,
 		aging: (
 			<TableCell className="truncate tabular-nums">
 				{orDash(agingShort(row.agingMonth))}
+			</TableCell>
+		),
+		disbursedDate: (
+			<TableCell className="truncate tabular-nums">
+				{orDash(formatDisbursedDate(row.disbursedDate))}
 			</TableCell>
 		),
 		remark: (
@@ -288,10 +406,41 @@ function HomeTempRow({
 				{orDash(row.callOutcome)}
 			</TableCell>
 		),
+		reason: (
+			<TableCell className="truncate" title={row.reason ?? undefined}>
+				{orDash(row.reason)}
+			</TableCell>
+		),
 		outstanding: (
 			// Destructive, as on Home: the balance is what the officer is chasing.
 			<TableCell className="text-right font-semibold text-destructive tabular-nums">
 				{row.outstanding === null ? orDash(null) : formatRM(row.outstanding)}
+			</TableCell>
+		),
+		loanAmount: (
+			<TableCell className="text-right tabular-nums">
+				{row.loanAmount === null ? orDash(null) : formatRM(row.loanAmount)}
+			</TableCell>
+		),
+		settlement: (
+			<TableCell className="text-right tabular-nums">
+				{row.settlement === null ? orDash(null) : formatRM(row.settlement)}
+			</TableCell>
+		),
+		address: (
+			// Truncated to one line like every cell; the whole address on hover.
+			<TableCell className="truncate" title={row.fullAddress ?? undefined}>
+				{orDash(row.fullAddress)}
+			</TableCell>
+		),
+		assignedAt: (
+			// Relative to the viewer's today ("Today 10:08 AM"), so the server's
+			// render can differ by a day boundary; the raw stamp is on hover.
+			<TableCell
+				className="whitespace-nowrap text-muted-foreground tabular-nums"
+				title={row.assignedAt || undefined}
+			>
+				<span suppressHydrationWarning>{orDash(formatUpdatedAt(row.assignedAt))}</span>
 			</TableCell>
 		),
 		officer: (

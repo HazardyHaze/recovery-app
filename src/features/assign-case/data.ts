@@ -73,6 +73,19 @@ export type AssignCaseListResponse = {
 	EMPLOYER_STATE: string | null;
 	UPDATED_DATETIME: string;
 	UPDATED_BY: string | null;
+	/**
+	 * The loan's channel, looked up from the entity's loan table by D_NO.
+	 * Null when no loan matches; optional for a backend not yet sending it.
+	 */
+	BLCODE?: string | null;
+	/** The borrower's latest generated settlement; null when none generated. */
+	SETTLEMENT_AMOUNT?: number | null;
+	/** The loan's disbursement date, "YYYY-MM-DD"; null when no loan matches. */
+	DISBURSED_DATE?: string | null;
+	/** The borrower's home address in one line; null when none is on record. */
+	FULL_ADDRESS?: string | null;
+	/** The loan's amount (offered_amount); null when no loan matches. */
+	LOAN_AMOUNT?: number | null;
 };
 
 /** Body of assign-case/list. */
@@ -93,6 +106,8 @@ export type AssignCase = {
 	/** What the table shows for the collector: their name, else their id. */
 	officerName: string;
 	entity: string;
+	/** The loan's channel; null when none was found. */
+	blCode: string | null;
 	accountNo: string;
 	nric: string;
 	name: string;
@@ -115,6 +130,16 @@ export type AssignCase = {
 	 * shape is undocumented and has come back as both {} and null.
 	 */
 	callRemarks: Record<string, unknown> | null;
+	/** The latest update's type (PROMISE, CALL, …); null when never touched. */
+	remark: string | null;
+	/** Latest generated settlement; null when none has been generated. */
+	settlement: number | null;
+	/** The loan's disbursement date, "YYYY-MM-DD"; null when unknown. */
+	disbursedDate: string | null;
+	/** The borrower's home address in one line; null when none is on record. */
+	fullAddress: string | null;
+	/** The loan's amount; null when no loan matches. */
+	loanAmount: number | null;
 	employerName: string | null;
 	/** Employer address parts, joined for display. */
 	employerAddress: string | null;
@@ -157,15 +182,18 @@ export type AssignCaseOptions = {
 /**
  * Body of /service-collection/collection/modify/assign-case/update.
  *
- * Only `rowId` is required and omitted fields stay unchanged — so this is a
- * partial update, and a field must be left out rather than sent null to mean
- * "no change".
+ * The case is addressed by `dNo` (D_NO_REQUIRED without it). `entity` is
+ * only needed when that D_NO exists under two entities — ENTITY_REQUIRED
+ * otherwise — so this page always sends it. Omitted fields stay unchanged —
+ * so this is a partial update, and a field must be left out rather than sent
+ * null to mean "no change".
  *
  * The phone arrays REPLACE what is stored; they do not append. Send the full
  * list every time, or numbers not included are dropped.
  */
 export type AssignCaseUpdateRequest = {
-	rowId: number;
+	dNo: string;
+	entity?: string;
 	officerId?: string;
 	reason?: string;
 	acctType?: string;
@@ -177,7 +205,7 @@ export type AssignCaseUpdateRequest = {
 export type AssignCaseUpdateResponse = AssignCaseListResponse;
 
 /** Rows per page in the table. */
-export const ASSIGN_CASE_PAGE_SIZE = 25;
+export const ASSIGN_CASE_PAGE_SIZE = 50;
 
 /** Initials for an avatar fallback: "AHMAD BIN ALI" → "AB". */
 export function initials(name: string): string {
@@ -187,4 +215,31 @@ export function initials(name: string): string {
 		.slice(0, 2)
 		.map((part) => part[0]?.toUpperCase() ?? "")
 		.join("");
+}
+
+/**
+ * The remark chip's text per update type — as on Home, whose labels these
+ * mirror (features don't import one another).
+ */
+const REMARK_LABELS: Record<string, string> = {
+	PROMISE: "Promised",
+	CALL: "Called",
+	PAYMENT: "Paid",
+	FOLLOW_UP: "Follow up",
+};
+
+/** A known update type's label, or the raw value if unrecognised. */
+export function remarkLabel(remark: string): string {
+	return REMARK_LABELS[remark] ?? remark;
+}
+
+/**
+ * The latest update's type from a case's CALL_REMARKS history — entries are
+ * appended, so the last is the newest. Null for a case never updated ({} or
+ * an empty list).
+ */
+export function latestRemark(history: unknown): string | null {
+	if (!Array.isArray(history) || history.length === 0) return null;
+	const last = history[history.length - 1] as { type?: unknown } | null;
+	return typeof last?.type === "string" && last.type.trim() ? last.type.trim() : null;
 }

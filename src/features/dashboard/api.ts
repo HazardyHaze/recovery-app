@@ -26,6 +26,7 @@ import type {
 	DashboardSummary,
 	DashboardSummaryResponse,
 	SummaryCasesResponse,
+	SummaryCollectedResponse,
 	TopCollectorsResponse,
 } from "@/features/dashboard/data";
 
@@ -90,6 +91,7 @@ const SUMMARY_FIXED_KEYS = new Set([
 	"TOTAL",
 	"TOTAL_DNO",
 	"TOTAL_OUTSTANDING",
+	"TOTAL_COLLECTED",
 ]);
 
 /** A count or amount the backend may send as a number or numeric text. */
@@ -139,10 +141,41 @@ export async function getSummaryCases(
 			cases: toNumber(row.TOTAL),
 			borrowers: toNumber(row.TOTAL_DNO),
 			outstanding: toNumber(row.TOTAL_OUTSTANDING),
+			collected: toNumber(row.TOTAL_COLLECTED),
 		};
 	});
 
 	return { rows, entities };
+}
+
+/**
+ * Amount Collected per collector for a date range — the summary table's date
+ * filter. Keyed like the summary rows: OFFICER_ID, or "unassigned".
+ *
+ * POST /service-collection/collection/query/dashboard/summary-cases/collected
+ *   { from: "yyyy-MM-dd", to: "yyyy-MM-dd" }   (both inclusive)
+ *
+ * Only that one figure is re-queried; the counts and arrears don't depend on
+ * the range.
+ */
+export async function getSummaryCollected(
+	from: string,
+	to: string,
+	accessToken?: string,
+): Promise<Record<string, number>> {
+	const rows = await api.post<SummaryCollectedResponse[]>(
+		`${BASE}/collection/query/dashboard/summary-cases/collected`,
+		{ from, to },
+		{ accessToken },
+	);
+	if (!Array.isArray(rows)) throw new Error("summary-cases/collected returned no rows");
+
+	const collected: Record<string, number> = {};
+	for (const row of rows) {
+		const id = (row.OFFICER_ID ?? "").trim() || "unassigned";
+		collected[id] = (collected[id] ?? 0) + toNumber(row.TOTAL_COLLECTED);
+	}
+	return collected;
 }
 
 /**
@@ -236,8 +269,8 @@ const AVATARS = [3, 6, 5, 16, 1, 8, 12, 2, 4, 7, 9, 10].map(
  * Fallback display name when a row has no OFFICER_NAME:
  * "jp_recovery_1" → "JP Recovery 1"; blank ids become "Unassigned".
  */
-function officerName(officerId: string): string {
-	const trimmed = officerId.trim();
+function officerName(officerId: string | null): string {
+	const trimmed = (officerId ?? "").trim();
 	if (!trimmed) return "Unassigned";
 
 	return trimmed
@@ -277,7 +310,8 @@ export async function getTopCollectors(
 		}
 		return {
 			// Blank ids would collide as React keys; fall back to the rank.
-			id: row.OFFICER_ID.trim() || `unassigned-${row.RANK ?? index}`,
+			// OFFICER_ID is null on the unassigned cases' row, not just blank.
+			id: (row.OFFICER_ID ?? "").trim() || `unassigned-${row.RANK ?? index}`,
 			name: row.OFFICER_NAME ?? officerName(row.OFFICER_ID),
 			collected: row.TOTAL_COLLECTED,
 			rank: row.RANK ?? index + 1,

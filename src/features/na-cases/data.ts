@@ -21,6 +21,8 @@ export type NaCaseResponse = {
 	/** Collector's display name; null when collector_user has no match. */
 	OFFICER_NAME?: string | null;
 	ROW_ID: number | string | null;
+	/** The loan's channel, from the entity's loan table; null when none matches. */
+	BLCODE?: string | null;
 };
 
 /** One NA case, as the page renders it. */
@@ -33,6 +35,8 @@ export type NaCase = {
 	/** Collector's name, else their id; "" when unassigned. */
 	officerName: string;
 	entity: string;
+	/** The loan's channel; null when none was found. */
+	blCode: string | null;
 	accountNo: string;
 	nric: string;
 	name: string;
@@ -43,7 +47,7 @@ export type NaCase = {
 };
 
 /** Rows per page. */
-export const NA_CASE_PAGE_SIZE = 25;
+export const NA_CASE_PAGE_SIZE = 50;
 
 /** "ROHIMAH BINTI AHMAD" → "RB". */
 export function initials(name: string): string {

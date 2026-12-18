@@ -25,6 +25,23 @@ export type HomeStats = {
 	promises?: PromiseTotals;
 };
 
+/**
+ * The same figures, still on their way: one promise each, so every card fills
+ * in as its own call returns instead of the page waiting for the slowest. A
+ * failed call resolves to undefined, like HomeStats.
+ */
+export type HomeStatSources = {
+	[K in keyof HomeStats]-?: Promise<HomeStats[K]>;
+};
+
+/** Which card each figure feeds — the StatCard key the overrides use. */
+export const STAT_CARD_KEY: Record<keyof HomeStats, string> = {
+	assignedTotals: "assigned",
+	outstanding: "outstanding",
+	totalPaid: "paid",
+	promises: "promises",
+};
+
 export type StatOverrides = Record<
 	string,
 	{ value: string; caption?: string; parts?: StatPart[] }

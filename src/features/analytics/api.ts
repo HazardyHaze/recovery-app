@@ -477,6 +477,32 @@ export async function getCustomerCallLogs(
 }
 
 /**
+ * One page of the call log, newest first — for reaching back past the first
+ * page when the date filter asks for older calls.
+ *
+ * POST /service-collection/collection/query/supabase/calls/list?page=N
+ *
+ * `last` is true when the page came back short: there is nothing older.
+ */
+export async function getCallLogPage(
+	page: number,
+	accessToken?: string,
+): Promise<{ logs: CallLog[]; last: boolean }> {
+	const rows = await api.post<CallLogResponse[]>(
+		`${BASE}/collection/query/supabase/calls/list?page=${page}`,
+		undefined,
+		{ accessToken },
+	);
+	if (!Array.isArray(rows)) {
+		throw new Error(`calls/list did not return an array; got ${typeof rows}`);
+	}
+	return { logs: buildLogs(rows), last: rows.length < CALLS_PAGE_SIZE };
+}
+
+/** How many pages the date filter will read back through — 10,000 calls. */
+export const MAX_CALL_LOG_PAGES = MAX_CALL_PAGES;
+
+/**
  * Every figure on the Overview page, derived from the call log.
  *
  * POST /service-collection/collection/query/supabase/calls/list

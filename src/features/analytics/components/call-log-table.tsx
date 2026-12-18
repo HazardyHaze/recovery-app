@@ -22,9 +22,13 @@ import {
 import { cn } from "@/lib/utils";
 import { CallLogRow } from "@/features/analytics/components/call-log-row";
 import {
+	ALL_DATES,
 	CALL_LOG_PAGE_SIZE,
+	dateFilterBounds,
+	type CallDateFilter,
 	type CallLog,
 } from "@/features/analytics/data";
+import { CallDateFilterButton } from "@/features/analytics/components/call-date-filter";
 import { FILTERABLE_COLUMNS } from "@/features/analytics/filters";
 import { activeFilterCount, type FilterState } from "@/hooks/use-data-filter";
 
@@ -133,6 +137,11 @@ type CallLogTableProps = {
 	/** Column ordering — applied by the parent, which holds the unpaged rows. */
 	sort: SortState;
 	onSortChange: (key: string) => void;
+	/** Day / range / month — applied by the parent, like the column filters. */
+	dateFilter: CallDateFilter;
+	onDateFilterChange: (filter: CallDateFilter) => void;
+	/** A line beside the filters, e.g. that older calls are still loading. */
+	status?: React.ReactNode;
 };
 
 export function CallLogTable({
@@ -149,6 +158,9 @@ export function CallLogTable({
 	allRows,
 	sort,
 	onSortChange,
+	dateFilter,
+	onDateFilterChange,
+	status,
 }: CallLogTableProps) {
 	// Its own storage key, so widening a column here does not resize New Case's —
 	// the tables share hooks but not layouts.
@@ -161,7 +173,8 @@ export function CallLogTable({
 	// Passed to every row so the cells line up with the header after a hide.
 	const columnKeys = visibleColumns.map((column) => column.key);
 
-	const filterCount = activeFilterCount(filters, FILTERABLE_COLUMNS);
+	const filterCount =
+		activeFilterCount(filters, FILTERABLE_COLUMNS) + (dateFilterBounds(dateFilter) ? 1 : 0);
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -182,6 +195,10 @@ export function CallLogTable({
 					onChange={onFiltersChange}
 					rows={allRows}
 				/>
+
+				<CallDateFilterButton value={dateFilter} onChange={onDateFilterChange} />
+
+				{status ? <span className="text-xs text-muted-foreground">{status}</span> : null}
 
 				<ManageFields
 					className="ml-auto"
@@ -211,6 +228,7 @@ export function CallLogTable({
 								onClick={() => {
 									onFiltersChange({});
 									onSearchChange("");
+									onDateFilterChange(ALL_DATES);
 								}}
 							>
 								Clear filters

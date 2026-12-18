@@ -1,10 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useSession } from "next-auth/react";
 import { Search } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
 import {
 	Table,
 	TableBody,
@@ -14,7 +22,13 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { formatRM, type CollectorSummary } from "@/features/dashboard/data";
+import { getSummaryCollected } from "@/features/dashboard/api";
+import {
+	collectedPeriodBounds,
+	formatRM,
+	type CollectedPeriod,
+	type CollectorSummary,
+} from "@/features/dashboard/data";
 
 type CollectorSummaryTableProps = {
 	/** One row per collector; undefined when the call failed. */
@@ -22,6 +36,24 @@ type CollectorSummaryTableProps = {
 	/** Entity columns, in the order the backend sends them. */
 	entities?: string[];
 };
+
+const PERIOD_LABELS: Record<CollectedPeriod["kind"], string> = {
+	all: "All time",
+	month: "Month",
+	range: "Date range",
+};
+
+/** "yyyy-MM" for the current month, the Month option's starting value. */
+function thisMonth(): string {
+	const now = new Date();
+	return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/** "yyyy-MM-dd" for today. */
+function today(): string {
+	const now = new Date();
+	return `${thisMonth()}-${String(now.getDate()).padStart(2, "0")}`;
+}
 
 /**
  * Summary Cases of Collector: each collector's cases split by entity, then
@@ -36,7 +68,51 @@ export function CollectorSummaryTable({
 	rows,
 	entities = [],
 }: CollectorSummaryTableProps) {
+	const { data: session } = useSession();
 	const [search, setSearch] = useState("");
+
+	// Amount Collected's period. All time comes with the summary itself; a month
+	// or range fetches just that column's figures.
+	const [period, setPeriod] = useState<CollectedPeriod>({ kind: "all" });
+	const [rangeCollected, setRangeCollected] = useState<Record<string, number> | null>(null);
+	const [collectedState, setCollectedState] = useState<"idle" | "loading" | "error">("idle");
+
+	// Only the latest request's answer is kept, so a slow month can't overwrite
+	// the one picked after it.
+	const latestRequest = useRef(0);
+
+	const changePeriod = async (next: CollectedPeriod) => {
+		const request = ++latestRequest.current;
+		setPeriod(next);
+		const bounds = collectedPeriodBounds(next);
+		if (!bounds) {
+			// All time, or a range with only one end picked so far.
+			setRangeCollected(null);
+			setCollectedState("idle");
+			return;
+		}
+		setCollectedState("loading");
+		try {
+			const collected = await getSummaryCollected(bounds.from, bounds.to, session?.accessToken);
+			if (request !== latestRequest.current) return;
+			setRangeCollected(collected);
+			setCollectedState("idle");
+		} catch (error) {
+			if (request !== latestRequest.current) return;
+			console.error("Could not load amount collected", bounds, error);
+			setRangeCollected(null);
+			setCollectedState("error");
+		}
+	};
+
+	// A collector with no payments in the period is absent from the response:
+	// that is RM 0.00, not unknown. Undefined only while the figure is unknown.
+	const collectedFor = (row: CollectorSummary): number | undefined => {
+		if (period.kind === "all") return row.collected;
+		if (collectedState !== "idle" || !rangeCollected) return undefined;
+		return rangeCollected[row.id] ?? 0;
+	};
+	const collectedKnown = period.kind === "all" || (collectedState === "idle" && rangeCollected !== null);
 
 	// Biggest arrears first: who is carrying the most is what this is read for.
 	const visible = useMemo(() => {
@@ -58,7 +134,10 @@ export function CollectorSummaryTable({
 		let cases = 0;
 		let borrowers = 0;
 		let outstanding = 0;
+		let amountCollected = 0;
 		for (const row of visible) {
+			amountCollected +=
+				period.kind === "all" ? row.collected : (rangeCollected?.[row.id] ?? 0);
 			cases += row.cases;
 			borrowers += row.borrowers;
 			outstanding += row.outstanding;
@@ -66,10 +145,18 @@ export function CollectorSummaryTable({
 				byEntity[entity] = (byEntity[entity] ?? 0) + (row.byEntity[entity] ?? 0);
 			}
 		}
-		return { byEntity, cases, borrowers, outstanding };
-	}, [visible, entities]);
+		return { byEntity, cases, borrowers, outstanding, amountCollected };
+	}, [visible, entities, period.kind, rangeCollected]);
 
-	const columnCount = entities.length + 4;
+	const periodLabel =
+		period.kind === "all"
+			? "all time"
+			: (() => {
+					const bounds = collectedPeriodBounds(period);
+					return bounds ? `${bounds.from} to ${bounds.to}` : "the chosen dates";
+				})();
+
+	const columnCount = entities.length + 5;
 
 	return (
 		<Card className="flex h-full flex-col gap-0 py-0">
@@ -77,23 +164,85 @@ export function CollectorSummaryTable({
 				<div>
 					<CardTitle className="text-base">Summary Cases of Collector</CardTitle>
 					<p className="text-sm text-muted-foreground">
-						Active cases, borrowers and arrears per collector
+						Active cases, borrowers, arrears and amount collected per collector
 					</p>
 				</div>
-				<div className="relative">
-					<Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-					<Input
-						placeholder="Search collector..."
-						value={search}
-						onChange={(event) => setSearch(event.target.value)}
-						className="h-8 w-44 pl-8"
-					/>
+				<div className="flex flex-wrap items-center gap-2">
+					{/* Amount Collected's period — the other columns are current state. */}
+					<span className="text-xs text-muted-foreground">Collected:</span>
+					<Select
+						value={period.kind}
+						onValueChange={(value) => {
+							const kind = value as CollectedPeriod["kind"];
+							void changePeriod(
+								kind === "month"
+									? { kind: "month", month: thisMonth() }
+									: kind === "range"
+										? { kind: "range", from: `${thisMonth()}-01`, to: today() }
+										: { kind: "all" },
+							);
+						}}
+					>
+						<SelectTrigger size="sm" className="w-32" aria-label="Amount collected period">
+							<SelectValue>
+								{(value: string) => PERIOD_LABELS[value as CollectedPeriod["kind"]] ?? value}
+							</SelectValue>
+						</SelectTrigger>
+						<SelectContent>
+							{(Object.keys(PERIOD_LABELS) as CollectedPeriod["kind"][]).map((kind) => (
+								<SelectItem key={kind} value={kind}>
+									{PERIOD_LABELS[kind]}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+					{period.kind === "month" ? (
+						<Input
+							type="month"
+							aria-label="Month"
+							value={period.month}
+							onChange={(event) => {
+								if (event.target.value) void changePeriod({ kind: "month", month: event.target.value });
+							}}
+							className="h-8 w-40"
+						/>
+					) : null}
+					{period.kind === "range" ? (
+						<>
+							<Input
+								type="date"
+								aria-label="From"
+								value={period.from}
+								max={period.to || undefined}
+								onChange={(event) => void changePeriod({ ...period, from: event.target.value })}
+								className="h-8 w-36"
+							/>
+							<span className="text-xs text-muted-foreground">to</span>
+							<Input
+								type="date"
+								aria-label="To"
+								value={period.to}
+								min={period.from || undefined}
+								onChange={(event) => void changePeriod({ ...period, to: event.target.value })}
+								className="h-8 w-36"
+							/>
+						</>
+					) : null}
+					<div className="relative">
+						<Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+						<Input
+							placeholder="Search collector..."
+							value={search}
+							onChange={(event) => setSearch(event.target.value)}
+							className="h-8 w-44 pl-8"
+						/>
+					</div>
 				</div>
 			</CardHeader>
 			<CardContent className="min-h-0 flex-1 px-0 pb-2">
 				{/* The cap goes on Table's own scroll container so the pinned header
-				    and total row resolve against it, as in Reason Breakdown. */}
-				<Table containerClassName="scrollbar-thin max-h-[22rem] overflow-auto">
+				    and total row resolve against it. */}
+				<Table containerClassName="scrollbar-thin max-h-[28rem] overflow-auto">
 					<TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card">
 						<TableRow className="hover:bg-transparent">
 							<TableHead className="pl-6">Collector</TableHead>
@@ -106,7 +255,16 @@ export function CollectorSummaryTable({
 							<TableHead className="text-right" title="Distinct D_NO">
 								Borrowers
 							</TableHead>
-							<TableHead className="pr-6 text-right">Outstanding</TableHead>
+							<TableHead className="text-right">Outstanding</TableHead>
+							<TableHead
+								className="pr-6 text-right"
+								title={`Confirmed manual payments on the collector's accounts, ${periodLabel}`}
+							>
+								Amount Collected
+								{collectedState === "loading" ? (
+									<span className="ml-1 font-normal text-muted-foreground">…</span>
+								) : null}
+							</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -157,9 +315,23 @@ export function CollectorSummaryTable({
 									<TableCell className="text-right tabular-nums">
 										{row.borrowers.toLocaleString()}
 									</TableCell>
-									<TableCell className="pr-6 text-right font-medium tabular-nums">
+									<TableCell className="text-right font-medium tabular-nums">
 										{formatRM(row.outstanding)}
 									</TableCell>
+									{(() => {
+										const amount = collectedFor(row);
+										return (
+											<TableCell
+												className={cn(
+													"pr-6 text-right font-medium tabular-nums",
+													(amount === undefined || amount === 0) && "text-muted-foreground",
+												)}
+												title={collectedState === "error" ? "Couldn't load the amount collected" : undefined}
+											>
+												{amount === undefined ? "—" : formatRM(amount)}
+											</TableCell>
+										);
+									})()}
 								</TableRow>
 							))
 						)}
@@ -184,8 +356,11 @@ export function CollectorSummaryTable({
 								<TableCell className="text-right font-semibold tabular-nums">
 									{totals.borrowers.toLocaleString()}
 								</TableCell>
-								<TableCell className="pr-6 text-right font-semibold tabular-nums">
+								<TableCell className="text-right font-semibold tabular-nums">
 									{formatRM(totals.outstanding)}
+								</TableCell>
+								<TableCell className="pr-6 text-right font-semibold tabular-nums">
+									{collectedKnown ? formatRM(totals.amountCollected) : "—"}
 								</TableCell>
 							</TableRow>
 						</TableBody>

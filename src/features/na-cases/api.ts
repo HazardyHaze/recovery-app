@@ -27,6 +27,7 @@ function toNaCase(row: NaCaseResponse, index: number): NaCase {
 		// The id stands in for an officer collector_user has no name for.
 		officerName: row.OFFICER_NAME ?? officerId,
 		entity: row.ENTITY ?? "",
+		blCode: row.BLCODE?.trim() || null,
 		accountNo,
 		nric: row.ID_NUMBER ?? "",
 		name: row.CUST_NAME ?? "",

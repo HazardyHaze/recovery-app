@@ -158,8 +158,11 @@ export function AccountList({
 										) : null}
 									</div>
 									<div className="mt-0.5 flex items-center justify-between gap-2">
+										{/* The BL code beside the account no: Home's list is cards
+										    rather than a table, so it rides on this line. */}
 										<p className="truncate text-xs text-muted-foreground tabular-nums">
 											{item.accountNo}
+											{item.blCode ? ` · ${item.blCode}` : null}
 										</p>
 										{item.outstanding !== null ? (
 											<span className="shrink-0 text-xs text-muted-foreground">

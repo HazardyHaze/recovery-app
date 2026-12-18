@@ -96,7 +96,7 @@ export function NewCase({ cases, loadError }: NewCaseProps) {
 	);
 
 	// Ordered before paging, so a sort spans the whole filtered set rather than
-	// rearranging the 25 rows in view.
+	// rearranging the 50 rows in view.
 	const ordered = useMemo(
 		() => sortRows(filtered, COLUMNS, sort),
 		[filtered, sort],

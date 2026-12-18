@@ -1,20 +1,9 @@
 import type { AuthOptions } from "next-auth";
 import type { JWT } from "next-auth/jwt";
-import CredentialsProvider from "next-auth/providers/credentials";
+import KeycloakProvider from "next-auth/providers/keycloak";
 
 /** Refresh the access token this long before Keycloak says it expires. */
 const REFRESH_BUFFER_MS = 2 * 60 * 1000;
-
-/**
- * Codes thrown from the credentials `authorize()` step. next-auth hands the
- * thrown message back to `signIn(..., { redirect: false })` as `error`.
- */
-export type SignInErrorCode =
-	| "InvalidCredentials"
-	| "AccountNotReady"
-	| "AccountDisabled"
-	| "ClientMisconfigured"
-	| "ServerUnavailable";
 
 type KeycloakAccessTokenPayload = {
 	sub: string;
@@ -23,11 +12,6 @@ type KeycloakAccessTokenPayload = {
 	email?: string;
 	realm_access?: { roles?: string[] };
 	resource_access?: Record<string, { roles?: string[] }>;
-};
-
-type KeycloakErrorResponse = {
-	error?: string;
-	error_description?: string;
 };
 
 function keycloakUrl(endpoint: "token" | "logout") {
@@ -67,20 +51,6 @@ function extractRoles(accessToken: string): string[] {
 	}
 }
 
-/** Maps Keycloak's token-endpoint errors onto the codes the sign-in form understands. */
-function toSignInError({ error, error_description }: KeycloakErrorResponse): SignInErrorCode {
-	const description = error_description?.toLowerCase() ?? "";
-
-	// Required actions (update password, configure OTP, verify email) can't be
-	// completed through a password grant — only on Keycloak's own login page.
-	if (description.includes("not fully set up")) return "AccountNotReady";
-	if (description.includes("disabled")) return "AccountDisabled";
-	// Direct access grants off, wrong secret, or unknown client.
-	if (error === "unauthorized_client" || error === "invalid_client") return "ClientMisconfigured";
-	if (error === "invalid_grant") return "InvalidCredentials";
-	return "ServerUnavailable";
-}
-
 async function refreshAccessToken(token: JWT): Promise<JWT> {
 	try {
 		if (!token.refreshToken) throw new Error("Refresh token is missing");
@@ -113,84 +83,47 @@ async function refreshAccessToken(token: JWT): Promise<JWT> {
 }
 
 /**
- * next-auth config: recovery-app's own username/password form, checked against
- * Keycloak with the password grant ("Direct access grants" must be enabled on
- * the client). Session length, refresh and roles mirror jpweb_microservices.
+ * next-auth config: sign-in happens on Keycloak's own login page (the
+ * recal-collection theme). /signin sends the browser to Keycloak — the
+ * authorization code flow — Keycloak sends it back to
+ * /api/auth/callback/keycloak, and next-auth swaps the code for tokens.
+ * Keycloak therefore handles everything about the login itself: password
+ * checks, brute-force lockout, and required actions such as "update password"
+ * or OTP, which the old password form could not.
+ *
+ * The client needs "Standard flow" on, client authentication on, and that
+ * callback URL in its Valid redirect URIs. Session length, refresh and roles
+ * mirror jpweb_microservices.
  */
 export const authOptions: AuthOptions = {
 	debug: process.env.NODE_ENV === "development",
 	providers: [
-		CredentialsProvider({
-			name: "Keycloak",
-			credentials: {
-				username: { label: "Username or email", type: "text" },
-				password: { label: "Password", type: "password" },
-			},
-			async authorize(credentials) {
-				const username = credentials?.username?.trim();
-				const password = credentials?.password;
-				if (!username || !password) {
-					throw new Error("InvalidCredentials" satisfies SignInErrorCode);
-				}
-
-				let response: Response;
-				try {
-					response = await fetch(keycloakUrl("token"), {
-						method: "POST",
-						headers: { "Content-Type": "application/x-www-form-urlencoded" },
-						body: new URLSearchParams({
-							...clientCredentials(),
-							grant_type: "password",
-							scope: "openid",
-							username,
-							password,
-						}),
-						cache: "no-store",
-					});
-				} catch (error) {
-					console.error("Could not reach Keycloak token endpoint", error);
-					throw new Error("ServerUnavailable" satisfies SignInErrorCode);
-				}
-
-				const body = await response.json().catch(() => ({}));
-				if (!response.ok) {
-					// Log Keycloak's reason for admins; never the submitted password.
-					console.warn("Keycloak rejected password sign-in", {
-						status: response.status,
-						error: body.error,
-						description: body.error_description,
-					});
-					throw new Error(toSignInError(body));
-				}
-
-				const claims = decodeAccessToken(body.access_token);
-				return {
-					id: claims.sub,
-					name: claims.name ?? claims.preferred_username,
-					email: claims.email,
-					accessToken: body.access_token,
-					refreshToken: body.refresh_token,
-					expiresAt: Math.floor(Date.now() / 1000 + body.expires_in),
-				};
-			},
+		KeycloakProvider({
+			clientId: process.env.KEYCLOAK_CLIENT_ID!,
+			clientSecret: process.env.KEYCLOAK_CLIENT_SECRET!,
+			issuer: process.env.KEYCLOAK_ISSUER,
 		}),
 	],
 	pages: {
+		// Our page only forwards to Keycloak, and shows sign-in errors.
 		signIn: "/signin",
+		error: "/signin",
 	},
 	session: {
 		maxAge: 8 * 60 * 60,
 		updateAge: 30 * 60,
 	},
 	callbacks: {
-		async jwt({ token, user }) {
-			// First sign-in: `user` is what authorize() returned. Keep Keycloak's
-			// tokens on the encrypted session cookie.
-			if (user?.accessToken) {
-				token.accessToken = user.accessToken;
-				token.refreshToken = user.refreshToken;
-				token.expiresAt = user.expiresAt;
-				token.roles = extractRoles(user.accessToken);
+		async jwt({ token, account }) {
+			// First sign-in: `account` carries the tokens Keycloak issued. Keep
+			// them on the encrypted session cookie.
+			if (account?.access_token) {
+				token.accessToken = account.access_token;
+				token.refreshToken = account.refresh_token;
+				token.expiresAt =
+					account.expires_at ?? Math.floor(Date.now() / 1000 + 300);
+				token.roles = extractRoles(account.access_token);
+				token.error = undefined;
 			}
 
 			// Same trade-off as jpweb: after a failed refresh, stop retrying and let
@@ -209,8 +142,9 @@ export const authOptions: AuthOptions = {
 		},
 	},
 	events: {
-		// The password grant opened a session in Keycloak; end it so the refresh
-		// token stops working once the user logs out here.
+		// Signing in opened a session in Keycloak; end it too, or the next visit
+		// to /signin would be let straight back in by Keycloak's own cookie
+		// without asking for a password.
 		async signOut({ token }) {
 			if (!token?.refreshToken) return;
 			try {

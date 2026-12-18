@@ -246,7 +246,31 @@ export type CasesByCollectorResponse = {
 	 * returns it. Accepts a bare string too, in case it lands unwrapped.
 	 */
 	MOBILE_NUMBER?: string[] | string | null;
+	/** The loan's channel, from the entity's loan table; null when none matches. */
+	BLCODE?: string | null;
+	/** The borrower's latest generated settlement; null when none generated. */
+	SETTLEMENT_AMOUNT?: number | null;
+	/** The loan's disbursement date, "YYYY-MM-DD"; null when no loan matches. */
+	DISBURSED_DATE?: string | null;
+	/** The borrower's home address in one line; null when none is on record. */
+	FULL_ADDRESS?: string | null;
+	/** The loan's amount (offered_amount), from the entity's loan table; null when none matches. */
+	LOAN_AMOUNT?: number | null;
+	/** When the case was assigned to its officer, local time; null when never. */
+	ASSIGNED_DATETIME?: string | null;
+	/**
+	 * Remarks on MOBILE_NUMBER's numbers, by number — "Customer", "Majikan …".
+	 * Accepts the JSON as a string too, in case it arrives unparsed.
+	 */
+	MOBILE_NUMBER_REMARKS?: NumberRemarks | string | null;
 };
+
+/**
+ * What a collector noted against each number, keyed by the number: who
+ * answers it — "Customer", "Reference", "Majikan - Jabatan Imigresen …".
+ * Numbers without a remark are simply absent.
+ */
+export type NumberRemarks = Record<string, string>;
 
 /**
  * Rows per page in the accounts list.
@@ -339,6 +363,135 @@ export type ListOfCasesResponse = {
 	TOTAL_ROWS: number;
 	TOTAL_PAGES: number;
 	ROWS: CasesByCollectorResponse[];
+};
+
+/**
+ * Filters for list-of-cases/page, in the backend's raw values. A key left out
+ * doesn't filter; a key set to null asks for the cases where it is blank — the
+ * panel's "(None)", "Not touch yet" or "Unassigned".
+ */
+export type CasePageFilters = {
+	officer?: string | null;
+	remark?: string | null;
+	callOutcome?: string | null;
+	reason?: string | null;
+	entity?: string | null;
+	agingStart?: string | null;
+	blCode?: string | null;
+	/** min inclusive, max exclusive and optional; `blank` asks for no figure. */
+	outstanding?: MoneyRange;
+	settlement?: MoneyRange;
+};
+
+export type MoneyRange = { min: number; max?: number } | { blank: true };
+
+/** Body of /collection/query/dashboard/list-of-cases/page. */
+export type CasePageRequest = {
+	page: number;
+	size: number;
+	search?: string;
+	filters?: CasePageFilters;
+	/** `key` is a Home (Temp) table column key. */
+	sort?: { key: string; direction: "asc" | "desc" };
+	/**
+	 * New Case: only cases assigned at or after this local time,
+	 * "YYYY-MM-DD HH:mm:ss".
+	 */
+	assignedFrom?: string;
+};
+
+/**
+ * Builds a list-of-cases/page request with its fields in one fixed order and
+ * empty ones left out — so the request the server loads first and the one
+ * the browser builds compare equal, and the first page isn't fetched twice.
+ */
+export function casePageRequest(parts: {
+	page: number;
+	search?: string;
+	filters?: CasePageFilters;
+	sort?: { key: string; direction: "asc" | "desc" } | null;
+	assignedFrom?: string | null;
+}): CasePageRequest {
+	return {
+		page: parts.page,
+		size: CASES_PAGE_SIZE,
+		...(parts.search && { search: parts.search }),
+		...(parts.filters && Object.keys(parts.filters).length > 0 && { filters: parts.filters }),
+		...(parts.sort && { sort: { key: parts.sort.key, direction: parts.sort.direction } }),
+		...(parts.assignedFrom && { assignedFrom: parts.assignedFrom }),
+	};
+}
+
+/**
+ * New Case's window, as its toolbar offers it — by calendar date, so "Today"
+ * is since midnight and "Last 7 days" spans seven dates.
+ */
+export const NEW_CASE_RANGES = [
+	{ key: "1", label: "Today", days: 1 },
+	{ key: "7", label: "Last 7 days", days: 7 },
+	{ key: "30", label: "Last 30 days", days: 30 },
+	{ key: "90", label: "Last 90 days", days: 90 },
+	{ key: "all", label: "All time", days: null },
+] as const;
+
+export type NewCaseRangeKey = (typeof NEW_CASE_RANGES)[number]["key"];
+
+/** New Case opens on what has landed today. */
+export const DEFAULT_NEW_CASE_RANGE: NewCaseRangeKey = "1";
+
+/** New Case's default order: the newest assignment first. */
+export const NEWEST_ASSIGNED = { key: "assignedAt", direction: "desc" } as const;
+
+/**
+ * The start of a New Case window, "YYYY-MM-DD 00:00:00" in Malaysian time —
+ * midnight `days - 1` days before today; null for "All time".
+ */
+export function assignedFromFor(days: number | null, now: Date = new Date()): string | null {
+	if (days === null) return null;
+	// Shifted so the UTC getters read as Malaysian time, wherever this runs.
+	const local = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+	local.setUTCDate(local.getUTCDate() - (days - 1));
+	return `${local.toISOString().slice(0, 10)} 00:00:00`;
+}
+
+/** Response of list-of-cases/page: one page of list-of-cases' rows. */
+export type CasePageResponse = {
+	ROWS?: CasesByCollectorResponse[] | CasesByCollectorResponse;
+	/** Cases matching, across every page. */
+	TOTAL?: number;
+	/** True when the request needed every case's looked-up figures (slower). */
+	FULL_SCAN?: boolean;
+};
+
+/** One page of cases, as Home (Temp) renders it. */
+export type CasePage = {
+	cases: AssignedCase[];
+	total: number;
+};
+
+type FacetValueResponse = { VALUE: string | null; CASES: number };
+
+/** Response of list-of-cases/facets — the filter panel's options. */
+export type CaseFacetsResponse = {
+	/** Every case in the caller's scope. */
+	TOTAL?: number;
+	OFFICERS?: { OFFICER_ID: string | null; OFFICER_NAME: string | null; CASES: number }[];
+	remark?: FacetValueResponse[];
+	callOutcome?: FacetValueResponse[];
+	reason?: FacetValueResponse[];
+	entity?: FacetValueResponse[];
+	agingStart?: FacetValueResponse[];
+	blCode?: FacetValueResponse[];
+};
+
+/** The facet keys that are plain values. */
+export type CaseFacetKey = "remark" | "callOutcome" | "reason" | "entity" | "agingStart" | "blCode";
+
+/** Every value each filter can take over the caller's caseload; null = blank. */
+export type CaseFacets = {
+	total: number;
+	officers: { id: string | null; name: string | null }[];
+	values: Record<CaseFacetKey, (string | null)[]>;
 };
 
 /**
@@ -657,6 +810,8 @@ export type AssignedCase = {
 	accountNo: string;
 	nric: string;
 	entity: string;
+	/** The loan's channel; null when none was found. */
+	blCode: string | null;
 	/** Collector the case is assigned to; "" when unassigned. */
 	officerId: string;
 	/** Their name, else their id — what the Officer filter offers. */
@@ -670,6 +825,8 @@ export type AssignedCase = {
 	 * compared, and that format sorts correctly as a string.
 	 */
 	updatedAt: string;
+	/** When the case was assigned to its officer, local time; "" when never. */
+	assignedAt: string;
 	/** Null when the case has never been called. */
 	callOutcome: string | null;
 	/** Remark chip, e.g. "PROMISE". Null when the case carries none. */
@@ -680,8 +837,18 @@ export type AssignedCase = {
 	acctType: string | null;
 	/** Numbers on record, as the call picker offers them. */
 	mobileNumbers: string[];
+	/** Remarks on those numbers, by number. */
+	numberRemarks: NumberRemarks;
 	/** Outstanding balance; null when the endpoint carries no figure. */
 	outstanding: number | null;
+	/** Latest generated settlement amount; null when none has been generated. */
+	settlement: number | null;
+	/** The loan's disbursement date, "YYYY-MM-DD"; null when unknown. */
+	disbursedDate: string | null;
+	/** The borrower's home address in one line; null when none is on record. */
+	fullAddress: string | null;
+	/** The loan's amount; null when no loan matches. */
+	loanAmount: number | null;
 	/**
 	 * Primary key of the collection row, required to write an update against it.
 	 * Null only on a payload that predates the paged response.
@@ -828,9 +995,9 @@ export function receiptFileName({
 export const PAYMENT_OUTCOMES: OutcomeOption[] = [
 	{ code: "PS", label: "Partial Settlement" },
 	{ code: "FS", label: "Full Settlement" },
+	{ code: "PAID", label: "Paid" },
 	{ code: "SETTLE", label: "Paid Balance Settlement" },
 	{ code: "NA", label: "Already Paid All Arrears" },
-	{ code: "PAID", label: "Paid Any Amount for the Current Month" },
 	{ code: "MDI", label: "Malaysian Department of Insolvency" },
 ];
 
@@ -853,6 +1020,8 @@ export type AddUpdateRequest = {
 	paymentDate?: string;
 	/** FOLLOW_UP only, "yyyy-MM-dd". */
 	followUpOn?: string;
+	/** Any type, optional — the case's number the customer was reached on. */
+	contactNumber?: string;
 	notes?: string;
 };
 
@@ -1043,9 +1212,23 @@ export type CustomerInfoResponse = {
  * The array REPLACES what is stored rather than appending, so callers send the
  * complete list.
  */
-export type SaveMobileNumbersRequest = {
-	rowId: number;
+export type SaveMobileNumbersRequest = CaseKey & {
 	mobileNumbers: string[];
+	/**
+	 * Remarks by number, REPLACING what is stored like the list does — send
+	 * every remark to keep. Left out, the stored remarks stay as they are.
+	 */
+	mobileNumberRemarks?: NumberRemarks;
+};
+
+/**
+ * How assign-case/update finds a case: by D_NO (D_NO_REQUIRED without it),
+ * with the entity needed when that D_NO exists under two of them
+ * (ENTITY_REQUIRED otherwise) — so callers send it whenever they know it.
+ */
+export type CaseKey = {
+	dNo: string;
+	entity?: string;
 };
 
 /**
@@ -1055,8 +1238,7 @@ export type SaveMobileNumbersRequest = {
  * alone, so including both would let a stale value overwrite one set
  * elsewhere.
  */
-export type SaveCaseClassificationRequest = {
-	rowId: number;
+export type SaveCaseClassificationRequest = CaseKey & {
 	/** OCCPN_GROUP — why the account fell into collections. */
 	reason?: string;
 	/** ACCT_TYPE — how it is failing. */
@@ -1101,6 +1283,8 @@ export type CallRemarkResponse = {
 	amount: number | null;
 	/** Short outcome code for CALL and PAYMENT, e.g. "PTP". */
 	outcome: string | null;
+	/** The number the customer was reached on, digits only; absent when none was noted. */
+	contact?: string | null;
 };
 
 /**

@@ -44,6 +44,8 @@ import {
 	type AmortisationRowLive,
 	type ActivityKind,
 	type CaseClassificationOptions,
+	type CaseKey,
+	type NumberRemarks,
 	type CaseDetail,
 	type CaseFigures,
 	type CustomerInfoSection,
@@ -662,8 +664,13 @@ type AccountDetailProps = {
 	}) => void;
 	/** Numbers on record for the selected case — the call picker's list. */
 	mobileNumbers?: string[];
-	/** Bubbles a newly saved number up so the case keeps it without a refetch. */
-	onNumbersChange?: (numbers: string[]) => void;
+	/** Remarks on those numbers, by number. */
+	numberRemarks?: NumberRemarks;
+	/**
+	 * Bubbles saved numbers and their remarks up so the case keeps them without
+	 * a refetch.
+	 */
+	onNumbersChange?: (numbers: string[], remarks: NumberRemarks) => void;
 };
 
 export function AccountDetail({
@@ -684,12 +691,16 @@ export function AccountDetail({
 	classificationOptions,
 	onClassificationChange,
 	mobileNumbers = [],
+	numberRemarks,
 	onNumbersChange,
 }: AccountDetailProps) {
 	const { data: session } = useSession();
 	const [pickerOpen, setPickerOpen] = useState(false);
 	// The number the picker settled on; "" means no call is in progress.
 	const [dialling, setDialling] = useState("");
+	// Outlives the call window — `dialling` clears when it closes — so Add
+	// Update can preselect the number the officer just called.
+	const [lastDialled, setLastDialled] = useState("");
 	const [updateOpen, setUpdateOpen] = useState(false);
 
 	// Staged classification picks, held until Save. Reset when the selected case
@@ -715,10 +726,13 @@ export function AccountDetail({
 	const setDraftAcctType = (next: string) =>
 		setDraft((current) => ({ ...current, rowId, acctType: next }));
 
-	// Without a row id there is nothing to write to, and with no options there
-	// is nothing to pick.
+	// assign-case/update finds the case by D_NO and entity: without a D_NO
+	// there is nothing to write to, and with no options nothing to pick.
+	const caseKey: CaseKey | null = detail?.accountNo
+		? { dNo: detail.accountNo, ...(detail.entity && { entity: detail.entity }) }
+		: null;
 	const canClassify =
-		typeof rowId === "number" &&
+		caseKey !== null &&
 		((classificationOptions?.reasons.length ?? 0) > 0 ||
 			(classificationOptions?.acctTypes.length ?? 0) > 0);
 
@@ -727,7 +741,7 @@ export function AccountDetail({
 
 	/** Posts both fields at once, but only those that actually changed. */
 	const saveClassification = async () => {
-		if (typeof rowId !== "number" || !classificationDirty) return;
+		if (!caseKey || !classificationDirty) return;
 
 		const patch: { reason?: string; acctType?: string } = {};
 		if (draftReason && draftReason !== (reason ?? null)) {
@@ -739,7 +753,7 @@ export function AccountDetail({
 
 		setSavingClassification(true);
 		try {
-			await saveCaseClassification({ rowId, ...patch }, session?.accessToken);
+			await saveCaseClassification({ ...caseKey, ...patch }, session?.accessToken);
 			onClassificationChange?.(patch);
 		} catch (error) {
 			console.error("Could not save classification", error);
@@ -1184,6 +1198,10 @@ export function AccountDetail({
 					nric,
 					name,
 				}}
+				// Any update can note which of the case's numbers was used.
+				contactNumbers={mobileNumbers}
+				numberRemarks={numberRemarks}
+				lastDialled={lastDialled}
 				// Re-read rather than prepend the optimistic entry: the endpoint is
 				// the source of truth for what was actually stored.
 				onSubmit={() => refreshActivity()}
@@ -1197,9 +1215,13 @@ export function AccountDetail({
 				open={pickerOpen}
 				onOpenChange={setPickerOpen}
 				numbers={mobileNumbers}
+				remarks={numberRemarks}
 				contactName={name}
-				rowId={rowId}
-				onCall={setDialling}
+				caseKey={caseKey}
+				onCall={(phoneNumber) => {
+					setDialling(phoneNumber);
+					setLastDialled(phoneNumber);
+				}}
 				onNumbersChange={onNumbersChange}
 			/>
 

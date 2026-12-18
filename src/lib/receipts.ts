@@ -15,7 +15,12 @@ import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 /** Named as in the manual payment app's route, so one env file serves both. */
 const BUCKET = process.env.AWS_BUCKET_NAME ?? "recals3buckets";
 
-const REGION = process.env.AWS_REGION ?? "ap-southeast-5";
+/**
+ * recals3buckets lives in Singapore, not in AWS_REGION (Malaysia, where the
+ * call recordings are) — S3 rejects a request sent to the wrong region's
+ * endpoint, so this bucket gets its own setting.
+ */
+const REGION = process.env.AWS_BUCKET_REGION ?? "ap-southeast-1";
 
 /** Where every receipt goes; the entity and D_NO folders follow. */
 export const RECEIPT_PREFIX = "htdocs/manual_payment/";

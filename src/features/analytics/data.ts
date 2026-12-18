@@ -193,3 +193,87 @@ export type CallAnalytics = {
 	/** Every call, newest first — the table below the charts. */
 	logs: CallLog[];
 };
+
+/**
+ * The call log's date filter: everything, one day, a range of days, or a
+ * month. Days are Malaysian calendar days ("YYYY-MM-DD"), months "YYYY-MM".
+ */
+export type CallDateFilter =
+	| { mode: "all" }
+	| { mode: "day"; day: string }
+	| { mode: "range"; from: string; to: string }
+	| { mode: "month"; month: string };
+
+export const ALL_DATES: CallDateFilter = { mode: "all" };
+
+/** A call's Malaysian calendar day, "YYYY-MM-DD" — calls are stamped in UTC. */
+export function callDay(createdAtMs: number): string {
+	return new Date(createdAtMs + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** The last day of a "YYYY-MM" month, "YYYY-MM-DD". */
+function lastDayOf(month: string): string {
+	const [year, mon] = month.split("-").map(Number);
+	const last = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+	return `${month}-${String(last).padStart(2, "0")}`;
+}
+
+/**
+ * The first and last day a filter covers, inclusive; null for "all", or for a
+ * filter not filled in yet. A range typed backwards is put the right way round.
+ */
+export function dateFilterBounds(
+	filter: CallDateFilter,
+): { from: string; to: string } | null {
+	switch (filter.mode) {
+		case "day":
+			return filter.day ? { from: filter.day, to: filter.day } : null;
+		case "range": {
+			if (!filter.from && !filter.to) return null;
+			// One end alone is still a usable bound: from it on, or up to it.
+			const from = filter.from || "0000-01-01";
+			const to = filter.to || "9999-12-31";
+			return from <= to ? { from, to } : { from: to, to: from };
+		}
+		case "month":
+			return filter.month
+				? { from: `${filter.month}-01`, to: lastDayOf(filter.month) }
+				: null;
+		default:
+			return null;
+	}
+}
+
+/** "11 Nov 2026" from "2026-11-11". */
+function shortDate(day: string): string {
+	const [year, month, date] = day.split("-").map(Number);
+	return new Date(Date.UTC(year, month - 1, date)).toLocaleDateString("en-GB", {
+		day: "numeric",
+		month: "short",
+		year: "numeric",
+		timeZone: "UTC",
+	});
+}
+
+/** The filter as the toolbar button reads it, e.g. "1 Nov 2026 – 12 Nov 2026". */
+export function dateFilterLabel(filter: CallDateFilter): string {
+	if (!dateFilterBounds(filter)) return "All dates";
+	switch (filter.mode) {
+		case "day":
+			return shortDate(filter.day);
+		case "range":
+			if (!filter.from) return `Until ${shortDate(filter.to)}`;
+			if (!filter.to) return `From ${shortDate(filter.from)}`;
+			return `${shortDate(filter.from <= filter.to ? filter.from : filter.to)} – ${shortDate(filter.from <= filter.to ? filter.to : filter.from)}`;
+		case "month": {
+			const [year, month] = filter.month.split("-").map(Number);
+			return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString("en-GB", {
+				month: "long",
+				year: "numeric",
+				timeZone: "UTC",
+			});
+		}
+		default:
+			return "All dates";
+	}
+}

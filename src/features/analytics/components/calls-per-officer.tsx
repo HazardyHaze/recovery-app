@@ -16,9 +16,10 @@ type View = "day" | "total";
 type CallsPerOfficerProps = {
 	/** Undefined when the analytics call failed. */
 	data?: CallsPerOfficerData;
+	className?: string;
 };
 
-export function CallsPerOfficer({ data }: CallsPerOfficerProps) {
+export function CallsPerOfficer({ data, className }: CallsPerOfficerProps) {
 	const [view, setView] = useState<View>("day");
 	const days = data?.days ?? [];
 	// Opens on today; `days` is newest first, so index 0 is the latest day.
@@ -38,7 +39,7 @@ export function CallsPerOfficer({ data }: CallsPerOfficerProps) {
 	const maxTotal = Math.max(...officers.map((o) => o.total), 1);
 
 	return (
-		<Card className="flex h-[21rem] flex-col gap-0 py-0">
+		<Card className={cn("flex h-[21rem] flex-col gap-0 py-0", className)}>
 			<CardHeader className="flex flex-row items-start justify-between gap-2 py-4">
 				<div className="min-w-0">
 					<p className="text-xs tracking-wide text-muted-foreground uppercase">

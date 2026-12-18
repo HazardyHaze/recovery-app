@@ -35,12 +35,19 @@ import type {
 	CaseOutstandingManualResponse,
 	CaseSettlementManualResponse,
 	CasesByCollectorResponse,
+	CaseFacetKey,
+	CaseFacets,
+	CaseFacetsResponse,
+	CasePage,
+	CasePageRequest,
+	CasePageResponse,
 	GetRemarksResponse,
 	ListOfCasesResponse,
 	AssignCaseOptionsResponse,
 	CaseClassificationOptions,
 	SaveCaseClassificationRequest,
 	SaveMobileNumbersRequest,
+	NumberRemarks,
 	Settlement,
 	TotalSettlementRequest,
 	TotalSettlementResponse,
@@ -175,7 +182,7 @@ export async function getOutstandingSummary(
 }
 
 /** "2021-12" → "Ageing since Dec 2021". Left as-is if the format ever changes. */
-function agingLabel(agingMonthStart: string): string {
+export function agingLabel(agingMonthStart: string): string {
 	const match = /^(\d{4})-(\d{2})$/.exec(agingMonthStart);
 	if (!match) return agingMonthStart;
 
@@ -192,6 +199,29 @@ function toNumberList(value: string[] | string | null | undefined): string[] {
 	if (!value) return [];
 	const list = Array.isArray(value) ? value : [value];
 	return list.map((entry) => entry?.trim()).filter(Boolean);
+}
+
+/**
+ * MOBILE_NUMBER_REMARKS as a number → remark map. Parses the JSON when it
+ * arrives as a string, and drops blank remarks; anything malformed reads as
+ * no remarks rather than failing the list.
+ */
+function toNumberRemarks(value: NumberRemarks | string | null | undefined): NumberRemarks {
+	let parsed: unknown = value;
+	if (typeof value === "string") {
+		try {
+			parsed = JSON.parse(value);
+		} catch {
+			return {};
+		}
+	}
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+	return Object.fromEntries(
+		Object.entries(parsed as Record<string, unknown>)
+			.filter((entry): entry is [string, string] => typeof entry[1] === "string")
+			.map(([number, remark]) => [number.trim(), remark.trim()])
+			.filter(([number, remark]) => number && remark),
+	);
 }
 
 /**
@@ -251,40 +281,119 @@ export async function getAssignedCases(
 		);
 	}
 
-	return rows.map((row, index) => {
-		// Every detail tab is keyed by NRIC, so a renamed column would break the
-		// whole pane silently rather than surfacing here.
-		if (!row.NRIC) {
-			throw new Error(
-				`list-of-cases returned no NRIC; got keys: ${Object.keys(row).join(", ")}`,
-			);
-		}
-		return {
-			// ROW_ID is unique where D_NO is not; the index only guards a payload
-			// that predates it.
-			id: row.ROW_ID ? String(row.ROW_ID) : `${row.D_NO}#${index}`,
-			name: row.CUST_NAME,
-			accountNo: row.D_NO,
-			nric: row.NRIC,
-			entity: row.ENTITY,
-			officerId: row.OFFICER_ID?.trim() ?? "",
-			officerName: row.OFFICER_NAME ?? row.OFFICER_ID?.trim() ?? "",
-			agingMonth: agingLabel(row.AGING_MTH_START),
-			agingStart: row.AGING_MTH_START ?? "",
-			updatedAt: row.UPDATED_DATETIME ?? "",
-			// Empty string means never called — normalise to null so the UI can
-			// test it.
-			callOutcome:
-				row.RECENT_CALL_OUTCOME_DESC || row.RECENT_CALL_OUTCOME || null,
-			remark: row.CALL_REMARKS || null,
-			// Empty string and null both mean unset — normalise so the UI tests once.
-			reason: row.OCCPN_GROUP || null,
-			acctType: row.ACCT_TYPE || null,
-			mobileNumbers: toNumberList(row.MOBILE_NUMBER),
-			outstanding: typeof row.OUTSTANDING === "number" ? row.OUTSTANDING : null,
-			rowId: typeof row.ROW_ID === "number" ? row.ROW_ID : null,
-		};
-	});
+	return rows.map(toAssignedCase);
+}
+
+/** One list-of-cases row → the shape the case lists render. */
+function toAssignedCase(
+	row: CasesByCollectorResponse,
+	index: number,
+): AssignedCase {
+	// Every detail tab is keyed by NRIC, so a renamed column would break the
+	// whole pane silently rather than surfacing here.
+	if (!row.NRIC) {
+		throw new Error(
+			`list-of-cases returned no NRIC; got keys: ${Object.keys(row).join(", ")}`,
+		);
+	}
+	return {
+		// ROW_ID is unique where D_NO is not; the index only guards a payload
+		// that predates it.
+		id: row.ROW_ID ? String(row.ROW_ID) : `${row.D_NO}#${index}`,
+		name: row.CUST_NAME,
+		accountNo: row.D_NO,
+		nric: row.NRIC,
+		entity: row.ENTITY,
+		blCode: row.BLCODE?.trim() || null,
+		officerId: row.OFFICER_ID?.trim() ?? "",
+		officerName: row.OFFICER_NAME ?? row.OFFICER_ID?.trim() ?? "",
+		agingMonth: agingLabel(row.AGING_MTH_START),
+		agingStart: row.AGING_MTH_START ?? "",
+		updatedAt: row.UPDATED_DATETIME ?? "",
+		assignedAt: row.ASSIGNED_DATETIME ?? "",
+		// Empty string means never called — normalise to null so the UI can
+		// test it.
+		callOutcome:
+			row.RECENT_CALL_OUTCOME_DESC || row.RECENT_CALL_OUTCOME || null,
+		remark: row.CALL_REMARKS || null,
+		// Empty string and null both mean unset — normalise so the UI tests once.
+		reason: row.OCCPN_GROUP || null,
+		acctType: row.ACCT_TYPE || null,
+		mobileNumbers: toNumberList(row.MOBILE_NUMBER),
+		numberRemarks: toNumberRemarks(row.MOBILE_NUMBER_REMARKS),
+		outstanding: typeof row.OUTSTANDING === "number" ? row.OUTSTANDING : null,
+		settlement:
+			typeof row.SETTLEMENT_AMOUNT === "number" ? row.SETTLEMENT_AMOUNT : null,
+		disbursedDate: row.DISBURSED_DATE?.trim() || null,
+		fullAddress: row.FULL_ADDRESS?.trim() || null,
+		loanAmount: typeof row.LOAN_AMOUNT === "number" ? row.LOAN_AMOUNT : null,
+		rowId: typeof row.ROW_ID === "number" ? row.ROW_ID : null,
+	};
+}
+
+/**
+ * One page of the caller's cases, filtered, searched and sorted on the
+ * backend — Home (Temporary).
+ *
+ * POST /service-collection/collection/query/dashboard/list-of-cases/page
+ *
+ * The same rows as list-of-cases, CASES_PAGE_SIZE at a time, so the page never
+ * downloads the whole caseload. Throws when the backend refuses (HTTP 200 with
+ * no ROWS), so the caller can keep showing the last good page.
+ */
+export async function getCasePage(
+	request: CasePageRequest,
+	accessToken?: string,
+	signal?: AbortSignal,
+): Promise<CasePage> {
+	const result = await api.post<CasePageResponse | null>(
+		`${BASE}/collection/query/dashboard/list-of-cases/page`,
+		request,
+		{ accessToken, signal },
+	);
+	if (!result || typeof result.TOTAL !== "number") {
+		throw new Error("The case list page was not returned.");
+	}
+	return {
+		cases: toArray(result.ROWS).map((row, index) =>
+			toAssignedCase(row, (request.page - 1) * request.size + index),
+		),
+		total: result.TOTAL,
+	};
+}
+
+/**
+ * The filter panel's options — every value each filter can take over the
+ * caller's caseload — and the caseload's size.
+ *
+ * POST /service-collection/collection/query/dashboard/list-of-cases/facets
+ */
+export async function getCaseFacets(accessToken?: string): Promise<CaseFacets> {
+	const result = await api.post<CaseFacetsResponse | null>(
+		`${BASE}/collection/query/dashboard/list-of-cases/facets`,
+		undefined,
+		{ accessToken },
+	);
+	if (!result || typeof result.TOTAL !== "number") {
+		throw new Error("The case list filters were not returned.");
+	}
+	const values = (key: CaseFacetKey) =>
+		toArray(result[key]).map((entry) => entry.VALUE?.trim() || null);
+	return {
+		total: result.TOTAL,
+		officers: toArray(result.OFFICERS).map((officer) => ({
+			id: officer.OFFICER_ID?.trim() || null,
+			name: officer.OFFICER_NAME?.trim() || null,
+		})),
+		values: {
+			remark: values("remark"),
+			callOutcome: values("callOutcome"),
+			reason: values("reason"),
+			entity: values("entity"),
+			agingStart: values("agingStart"),
+			blCode: values("blCode"),
+		},
+	};
 }
 
 /**
@@ -370,8 +479,8 @@ export async function uploadPaymentReceipt({
 }
 
 /**
- * Saves a case's number list — the call picker adding an "Other number" or
- * deleting one.
+ * Saves a case's number list and the remarks on it — the call picker adding
+ * an "Other number", deleting one, or noting who a number reaches.
  *
  * POST /service-collection/collection/modify/assign-case/update
  *
@@ -385,12 +494,17 @@ export async function uploadPaymentReceipt({
  * from the CASES_UPDATED count it returns rather than from the status code.
  */
 export async function saveMobileNumbers(
-	{ rowId, mobileNumbers }: SaveMobileNumbersRequest,
+	{ dNo, entity, mobileNumbers, mobileNumberRemarks }: SaveMobileNumbersRequest,
 	accessToken?: string,
 ): Promise<void> {
 	const result = await api.post<{ CASES_UPDATED?: number } | null>(
 		`${BASE}/collection/modify/assign-case/update`,
-		{ rowId, mobileNumbers },
+		{
+			dNo,
+			...(entity && { entity }),
+			mobileNumbers,
+			...(mobileNumberRemarks && { mobileNumberRemarks }),
+		},
 		{ accessToken },
 	);
 	if (typeof result?.CASES_UPDATED !== "number") {
@@ -408,12 +522,17 @@ export async function saveMobileNumbers(
  * is sent, since omitted fields are left as they are.
  */
 export async function saveCaseClassification(
-	{ rowId, reason, acctType }: SaveCaseClassificationRequest,
+	{ dNo, entity, reason, acctType }: SaveCaseClassificationRequest,
 	accessToken?: string,
 ): Promise<void> {
 	await api.post(
 		`${BASE}/collection/modify/assign-case/update`,
-		{ rowId, ...(reason !== undefined && { reason }), ...(acctType !== undefined && { acctType }) },
+		{
+			dNo,
+			...(entity && { entity }),
+			...(reason !== undefined && { reason }),
+			...(acctType !== undefined && { acctType }),
+		},
 		{ accessToken },
 	);
 }
@@ -686,6 +805,8 @@ export async function getCaseRemarks(
 			// drawer assembles it for an optimistic entry.
 			const parts: string[] = [];
 			if (remark.outcome) parts.push(outcomeLabel(remark.outcome));
+			// The number the customer was reached on, when the officer noted one.
+			if (remark.contact?.trim()) parts.push(`Called ${remark.contact.trim()}`);
 			if (typeof remark.amount === "number") parts.push(formatRM(remark.amount));
 			if (remark.date) {
 				parts.push(`On ${formatRemarkDate(remark.date)}`);

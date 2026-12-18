@@ -18,7 +18,11 @@ import {
 	SidebarRail,
 } from "@/components/ui/sidebar";
 import { AppSearch } from "@/components/layout/app-search";
-import { navGroups, type NavBadges } from "@/components/layout/menu";
+import {
+	isNavItemActive,
+	navGroups,
+	type NavBadges,
+} from "@/components/layout/menu";
 import { CustomTrigger } from "@/components/layout/custom-trigger";
 import { LatestChange } from "@/components/layout/latest-change";
 import { ThemeSwitcher } from "@/components/layout/theme-switcher";
@@ -70,7 +74,7 @@ export function AppSidebar({ badges }: { badges?: NavBadges }) {
 								return (
 									<SidebarMenuItem key={item.title}>
 										<SidebarMenuButton
-											isActive={pathname === item.path}
+											isActive={isNavItemActive(item, pathname)}
 											tooltip={
 												showBadge ? `${item.title} (${count})` : item.title
 											}

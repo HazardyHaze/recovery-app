@@ -124,7 +124,7 @@ export type NewCase = {
 };
 
 /** Rows per page in the table. */
-export const NEW_CASE_PAGE_SIZE = 25;
+export const NEW_CASE_PAGE_SIZE = 50;
 
 /**
  * How far back the list reaches, as the toolbar offers it.

@@ -1,34 +1,25 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef } from "react";
 import { signIn } from "next-auth/react";
-import { EyeIcon, EyeOffIcon, LogInIcon } from "lucide-react";
+import { Loader2Icon, LogInIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupButton,
-	InputGroupInput,
-} from "@/components/ui/input-group";
 import { FloatingPaths } from "@/components/icons/floating-paths";
 import { Logo } from "@/components/layout/logo";
-import type { SignInErrorCode } from "@/lib/auth";
 
-/** Messages for the codes thrown by lib/auth.ts, plus next-auth's own ?error= codes. */
-const ERROR_MESSAGES: Record<SignInErrorCode | "SessionRequired" | "Default", string> = {
-	InvalidCredentials: "Invalid username or password.",
-	AccountNotReady:
-		"Your account needs an update (such as a password change or two-factor setup) before you can sign in. Please contact your administrator.",
-	AccountDisabled: "This account is disabled. Please contact your administrator.",
-	ClientMisconfigured: "Sign-in isn't set up correctly yet. Please contact your administrator.",
-	ServerUnavailable: "Could not reach the login server. Please try again.",
+/** next-auth's ?error= codes for a Keycloak (OAuth) sign-in. */
+const ERROR_MESSAGES: Record<string, string> = {
+	OAuthSignin: "Could not reach the login server. Please try again.",
+	OAuthCallback: "Sign-in didn't complete. Please try again.",
+	Callback: "Sign-in didn't complete. Please try again.",
+	AccessDenied: "You don't have access to the Collection portal. Please contact your administrator.",
+	Configuration: "Sign-in isn't set up correctly yet. Please contact your administrator.",
 	SessionRequired: "Please sign in to continue.",
 	Default: "Something went wrong while signing in. Please try again.",
 };
 
 function errorMessage(code: string) {
-	return ERROR_MESSAGES[code as keyof typeof ERROR_MESSAGES] ?? ERROR_MESSAGES.Default;
+	return ERROR_MESSAGES[code] ?? ERROR_MESSAGES.Default;
 }
 
 type AuthPageProps = {
@@ -37,40 +28,25 @@ type AuthPageProps = {
 	error?: string;
 };
 
-export function AuthPage({ callbackUrl, error: initialError }: AuthPageProps) {
-	const [error, setError] = useState(initialError);
-	const [isSubmitting, setIsSubmitting] = useState(false);
-	const [isPasswordVisible, setIsPasswordVisible] = useState(false);
+/**
+ * The sign-in page: sends the browser to Keycloak's login page (the
+ * recal-collection theme), which comes back to the app signed in.
+ *
+ * It forwards straight away unless it is showing an error from a failed
+ * attempt — then it waits for the user, so a misconfigured client can't bounce
+ * them between here and Keycloak forever. SessionRequired is just "you need to
+ * sign in", not a failure, so it forwards too.
+ */
+export function AuthPage({ callbackUrl, error }: AuthPageProps) {
+	const redirect = !error || error === "SessionRequired";
+	// Once only: React runs effects twice in development.
+	const started = useRef(false);
 
-	const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-		event.preventDefault();
-		// Keep a reference: React clears event.currentTarget after the await.
-		const form = event.currentTarget;
-		const formData = new FormData(form);
-
-		setIsSubmitting(true);
-		setError(undefined);
-
-		const result = await signIn("credentials", {
-			username: formData.get("username"),
-			password: formData.get("password"),
-			redirect: false,
-		});
-
-		if (result?.ok && !result.error) {
-			// Full navigation so the proxy and session provider both pick up the new cookie.
-			window.location.assign(callbackUrl);
-			return;
-		}
-
-		setError(result?.error ?? "Default");
-		setIsSubmitting(false);
-		// Match Keycloak's own page: keep the username, clear the password.
-		const passwordInput = form.elements.namedItem("password");
-		if (passwordInput instanceof HTMLInputElement) passwordInput.value = "";
-	};
-
-	const hasCredentialError = error === "InvalidCredentials";
+	useEffect(() => {
+		if (!redirect || started.current) return;
+		started.current = true;
+		void signIn("keycloak", { callbackUrl });
+	}, [redirect, callbackUrl]);
 
 	return (
 		<main className="relative md:h-screen md:overflow-hidden lg:grid lg:grid-cols-2">
@@ -111,11 +87,13 @@ export function AuthPage({ callbackUrl, error: initialError }: AuthPageProps) {
 							Sign In
 						</h1>
 						<p className="text-base text-muted-foreground">
-							Welcome back! Let&apos;s get you signed in
+							{redirect
+								? "Taking you to the sign-in page…"
+								: "Welcome back! Let's get you signed in"}
 						</p>
 					</div>
 
-					{error && (
+					{!redirect && error && (
 						<p
 							className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive text-sm"
 							role="alert"
@@ -124,53 +102,19 @@ export function AuthPage({ callbackUrl, error: initialError }: AuthPageProps) {
 						</p>
 					)}
 
-					<form className="space-y-4" onSubmit={handleSubmit}>
-						<div className="space-y-1.5">
-							<label className="font-medium text-sm" htmlFor="username">
-								Username
-							</label>
-							<Input
-								aria-invalid={hasCredentialError}
-								autoComplete="username"
-								autoFocus
-								id="username"
-								name="username"
-								required
-								type="text"
-							/>
-						</div>
-
-						<div className="space-y-1.5">
-							<label className="font-medium text-sm" htmlFor="password">
-								Password
-							</label>
-							<InputGroup>
-								<InputGroupInput
-									aria-invalid={hasCredentialError}
-									autoComplete="current-password"
-									id="password"
-									name="password"
-									required
-									type={isPasswordVisible ? "text" : "password"}
-								/>
-								<InputGroupAddon align="inline-end">
-									<InputGroupButton
-										aria-controls="password"
-										aria-label={isPasswordVisible ? "Hide password" : "Show password"}
-										onClick={() => setIsPasswordVisible((visible) => !visible)}
-										size="icon-xs"
-									>
-										{isPasswordVisible ? <EyeOffIcon /> : <EyeIcon />}
-									</InputGroupButton>
-								</InputGroupAddon>
-							</InputGroup>
-						</div>
-
-						<Button className="w-full" disabled={isSubmitting} type="submit">
+					{/* Also the way out if the automatic forward is blocked. */}
+					<Button
+						className="w-full"
+						onClick={() => void signIn("keycloak", { callbackUrl })}
+						type="button"
+					>
+						{redirect ? (
+							<Loader2Icon className="animate-spin" data-icon="inline-start" />
+						) : (
 							<LogInIcon data-icon="inline-start" />
-							{isSubmitting ? "Signing in…" : "Sign in"}
-						</Button>
-					</form>
+						)}
+						{redirect ? "Redirecting…" : "Sign in"}
+					</Button>
 				</div>
 			</div>
 		</main>

@@ -7,14 +7,6 @@ declare module "next-auth" {
 			roles?: string[];
 		};
 	}
-
-	/** What the credentials provider's authorize() returns on a successful Keycloak login. */
-	interface User {
-		accessToken?: string;
-		refreshToken?: string;
-		/** Unix seconds. */
-		expiresAt?: number;
-	}
 }
 
 declare module "next-auth/jwt" {

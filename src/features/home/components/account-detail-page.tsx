@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { AccountDetail } from "@/features/home/components/account-detail";
 import { useCaseDetail } from "@/features/home/use-case-detail";
-import type { CaseClassificationOptions } from "@/features/home/data";
+import type { CaseClassificationOptions, NumberRemarks } from "@/features/home/data";
 
 type AccountDetailPageProps = {
 	/** Customer NRIC — half the key every detail endpoint is addressed by. */
@@ -25,6 +25,8 @@ type AccountDetailPageProps = {
 	 * number at best, so without this the picker would offer less than /home's.
 	 */
 	mobileNumbers?: string[];
+	/** Remarks on those numbers, by number, from the same case row. */
+	numberRemarks?: NumberRemarks;
 	/** Values the classification chips offer; empty lists leave them read-only. */
 	classificationOptions?: CaseClassificationOptions;
 };
@@ -48,6 +50,7 @@ export function AccountDetailPage({
 	reason,
 	acctType,
 	mobileNumbers,
+	numberRemarks,
 	classificationOptions,
 }: AccountDetailPageProps) {
 	const {
@@ -77,6 +80,7 @@ export function AccountDetailPage({
 	// added or deleted, so the route's numbers apply until then. Kept here
 	// because there is no list beside this page to patch.
 	const [savedNumbers, setSavedNumbers] = useState<string[] | null>(null);
+	const [savedRemarks, setSavedRemarks] = useState<NumberRemarks | null>(null);
 
 	return (
 		<AccountDetail
@@ -112,7 +116,11 @@ export function AccountDetailPage({
 						? [detail.phone]
 						: [])
 			}
-			onNumbersChange={setSavedNumbers}
+			numberRemarks={savedRemarks ?? numberRemarks}
+			onNumbersChange={(numbers, remarks) => {
+				setSavedNumbers(numbers);
+				setSavedRemarks(remarks);
+			}}
 		/>
 	);
 }

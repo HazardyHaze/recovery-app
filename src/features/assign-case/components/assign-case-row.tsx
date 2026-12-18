@@ -2,7 +2,9 @@
 
 import { Fragment, useState } from "react";
 import { useSession } from "next-auth/react";
-import { Check, Loader2, Plus, TriangleAlert, X } from "lucide-react";
+import { Check, ExternalLink, Loader2, Plus, TriangleAlert, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { accountDetailPath } from "@/lib/routes";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -21,6 +23,7 @@ import {
 	type AssignCase,
 	type AssignCaseOptions,
 	type AssignCaseUpdateRequest,
+	remarkLabel,
 } from "@/features/assign-case/data";
 
 /** Stands in for "leave unset" — Base UI has no empty-string option value. */
@@ -74,7 +77,7 @@ const DIRTY_CELL = "bg-(--sidebar-accent)/10";
  */
 function sameAsStored(
 	row: AssignCase,
-	key: keyof Omit<AssignCaseUpdateRequest, "rowId">,
+	key: keyof Omit<AssignCaseUpdateRequest, "dNo" | "entity">,
 	value: unknown,
 ): boolean {
 	if (key === "mobileNumbers" || key === "officeNumbers") {
@@ -132,7 +135,7 @@ function PhoneCell({
 					<span className="text-muted-foreground">{NONE}</span>
 				) : (
 					// No per-number icon: the column header already says which kind
-					// these are, and 25 rows of repeated glyphs is noise.
+					// these are, and 50 rows of repeated glyphs is noise.
 					<ul className="tabular-nums">
 						{numbers.map((number) => (
 							<li key={number} className="truncate leading-6">
@@ -250,6 +253,18 @@ type AssignCaseRowProps = {
  * partial update, so a single changed column is a valid write on its own.
  * Each row owns its own save state, so one failing never blocks another.
  */
+/** "2022-01-15" → "15 Jan 2022"; anything unparseable is shown as it came. */
+function formatDisbursedDate(value: string | null): string | null {
+	if (!value) return null;
+	const [year, month, day] = value.split("-").map(Number);
+	if (!year || !month || !day) return value;
+	return new Date(year, month - 1, day).toLocaleDateString("en-GB", {
+		day: "numeric",
+		month: "short",
+		year: "numeric",
+	});
+}
+
 export function AssignCaseRow({
 	row,
 	index,
@@ -263,11 +278,11 @@ export function AssignCaseRow({
 	// Edits staged until Save, rather than posted per field: a row is usually
 	// classified in one pass, and a mis-click on a dropdown should cost nothing.
 	// Only keys present here have been touched.
-	type Draft = Omit<AssignCaseUpdateRequest, "rowId">;
+	type Draft = Omit<AssignCaseUpdateRequest, "dNo" | "entity">;
 	const [draft, setDraft] = useState<Draft>({});
 
-	// Without a ROW_ID there is nothing to address a write to.
-	const canEdit = Number.isFinite(row.rowId);
+	// Writes are addressed by D_NO; without one there is nothing to address.
+	const canEdit = Boolean(row.accountNo);
 
 	/**
 	 * Stages one field. Re-picking the stored value drops it from the draft.
@@ -296,7 +311,9 @@ export function AssignCaseRow({
 		setState("saving");
 		try {
 			const updated = await updateAssignCase(
-				{ rowId: row.rowId, ...draft },
+				// Entity always sent: required for a D_NO under two entities,
+				// harmless otherwise.
+				{ dNo: row.accountNo, ...(row.entity && { entity: row.entity }), ...draft },
 				session?.accessToken,
 			);
 			onSaved(updated);
@@ -304,7 +321,7 @@ export function AssignCaseRow({
 			setState("saved");
 			setTimeout(() => setState("idle"), SAVED_MS);
 		} catch (error) {
-			console.error(`Could not update case ${row.rowId}`, error);
+			console.error(`Could not update case ${row.entity} ${row.accountNo}`, error);
 			setState("error");
 		}
 	};
@@ -345,7 +362,7 @@ export function AssignCaseRow({
 					// word "Locked".
 					<span
 						className="flex justify-end"
-						title="This case has no ROW_ID, so it cannot be edited."
+						title="This case has no D_NO, so it cannot be edited."
 					>
 						<TriangleAlert className="size-3.5" aria-label="Locked" />
 					</span>
@@ -376,6 +393,7 @@ export function AssignCaseRow({
 		),
 		ic: <TableCell className="tabular-nums">{row.nric}</TableCell>,
 		entity: <TableCell>{orNone(row.entity)}</TableCell>,
+		blCode: <TableCell>{orNone(row.blCode)}</TableCell>,
 		aging: (
 			<TableCell className="whitespace-nowrap tabular-nums">
 				{orNone(row.agingMonth)}
@@ -386,14 +404,64 @@ export function AssignCaseRow({
 				{moneyOrNone(row.outstanding)}
 			</TableCell>
 		),
-		manualPaid: (
+		loanAmount: (
 			<TableCell className="text-right tabular-nums">
-				{moneyOrNone(row.manualPaidConfirm)}
+				{moneyOrNone(row.loanAmount)}
 			</TableCell>
 		),
-		totalOutstanding: (
+		settlement: (
 			<TableCell className="text-right tabular-nums">
-				{moneyOrNone(row.totalOutstanding)}
+				{moneyOrNone(row.settlement)}
+			</TableCell>
+		),
+		disbursedDate: (
+			<TableCell className="whitespace-nowrap tabular-nums">
+				{orNone(formatDisbursedDate(row.disbursedDate))}
+			</TableCell>
+		),
+		remark: (
+			<TableCell>
+				{/* As on Home: amber once worked, muted while untouched. */}
+				<Badge
+					variant="secondary"
+					className={cn(
+						"max-w-full truncate",
+						row.remark
+							? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+							: "border-border bg-muted text-muted-foreground",
+					)}
+				>
+					{row.remark ? remarkLabel(row.remark) : "Not touch yet"}
+				</Badge>
+			</TableCell>
+		),
+		address: (
+			<TableCell className="max-w-72">
+				<span className="block truncate" title={row.fullAddress ?? undefined}>
+					{orNone(row.fullAddress)}
+				</span>
+			</TableCell>
+		),
+		open: (
+			<TableCell className="pr-2 text-right">
+				{/* The case's full page, in a new tab so the table keeps its place. */}
+				<a
+					href={accountDetailPath({
+						entity: row.entity,
+						accountNo: row.accountNo,
+						nric: row.nric,
+						rowId: Number.isFinite(row.rowId) ? row.rowId : null,
+						reason: row.reason,
+						acctType: row.acctType,
+					})}
+					target="_blank"
+					rel="noopener noreferrer"
+					title={`Open ${row.accountNo} in a new tab`}
+					aria-label={`Open ${row.accountNo} in a new tab`}
+					className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-(--sidebar-accent) focus-visible:outline-none"
+				>
+					<ExternalLink className="size-3.5" />
+				</a>
 			</TableCell>
 		),
 
@@ -454,36 +522,6 @@ export function AssignCaseRow({
 		// Read-only from here: assign-case/update accepts only the officer,
 		// reason, acct type and the two phone lists.
 		recentOutcome: <TableCell>{orNone(row.recentCallOutcome)}</TableCell>,
-		job: (
-			<TableCell className="max-w-40">
-				<span className="block truncate">{orNone(row.job)}</span>
-			</TableCell>
-		),
-		grade: <TableCell>{orNone(row.grade)}</TableCell>,
-		employer: (
-			<TableCell className="max-w-56">
-				<span className="block truncate" title={row.employerName ?? undefined}>
-					{orNone(row.employerName)}
-				</span>
-			</TableCell>
-		),
-		employerAddress: (
-			<TableCell className="max-w-64">
-				<span
-					className="block truncate"
-					title={row.employerAddress ?? undefined}
-				>
-					{orNone(row.employerAddress)}
-				</span>
-			</TableCell>
-		),
-		city: <TableCell>{orNone(row.employerCity)}</TableCell>,
-		poscode: (
-			<TableCell className="tabular-nums">
-				{orNone(row.employerPoscode)}
-			</TableCell>
-		),
-		state: <TableCell>{orNone(row.employerState)}</TableCell>,
 		// Always present, disabled until something changes: a button that appears
 		// only on edit is easy to miss, and a permanently visible one tells the
 		// officer up front that changes need committing.

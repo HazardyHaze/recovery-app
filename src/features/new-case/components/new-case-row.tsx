@@ -92,7 +92,7 @@ export function NewCaseRow({ row, index, columnKeys }: NewCaseRowProps) {
 					className="inline-flex max-w-full items-center gap-1 rounded-sm text-(--sidebar-accent) underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-(--sidebar-accent) focus-visible:outline-none"
 				>
 					<span className="truncate">{row.accountNo}</span>
-					{/* Marks the row as leaving the page — revealed on hover so 25 rows
+					{/* Marks the row as leaving the page — revealed on hover so 50 rows
 					    of arrows don't compete with the numbers themselves. */}
 					<ExternalLink
 						aria-hidden

@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
-import { getServerSession } from "next-auth";
 import { AuthPage } from "@/components/layout/auth-page";
-import { authOptions } from "@/lib/auth";
+import { getSession } from "@/lib/session";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -19,7 +18,7 @@ export default async function SignInPage({
 	const params = await searchParams;
 	const callbackUrl = safeCallbackUrl(params.callbackUrl);
 
-	if (await getServerSession(authOptions)) redirect(callbackUrl);
+	if (await getSession()) redirect(callbackUrl);
 
 	const error = Array.isArray(params.error) ? params.error[0] : params.error;
 	return <AuthPage callbackUrl={callbackUrl} error={error} />;

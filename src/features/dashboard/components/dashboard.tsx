@@ -141,20 +141,21 @@ export function Dashboard({
 	return (
 		<div className="flex flex-col gap-4">
 			<DashboardStatCards overrides={statOverrides} />
+			{/* Full width: the collector summary is the table read most. */}
+			<CollectorSummaryTable
+				rows={collectorSummary?.rows}
+				entities={collectorSummary?.entities}
+			/>
 			<div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-				<CollectorSummaryTable
-					rows={collectorSummary?.rows}
-					entities={collectorSummary?.entities}
+				<ReasonBreakdownTable
+					groups={reasonBreakdown?.groups}
+					entities={reasonBreakdown?.entities}
 				/>
 				<CollectionsTrendChart
 					months={collectionsTrend?.months}
 					entities={collectionsTrend?.entities}
 				/>
 			</div>
-			<ReasonBreakdownTable
-				groups={reasonBreakdown?.groups}
-				entities={reasonBreakdown?.entities}
-			/>
 			<div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
 				<CallOutcomesChart outcomes={callOutcomes} />
 				<UpcomingFollowUps followUps={followUps} />

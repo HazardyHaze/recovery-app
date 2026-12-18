@@ -94,7 +94,8 @@ export type ReasonGroup = {
  * least one row — collections not attributed to an officer.
  */
 export type TopCollectorsResponse = {
-	OFFICER_ID: string;
+	/** Null or blank for the unassigned cases' total. */
+	OFFICER_ID: string | null;
 	/** Collector's display name; null when collector_user has no match. */
 	OFFICER_NAME?: string | null;
 	TOTAL_COLLECTED: number;
@@ -308,6 +309,8 @@ export type SummaryCasesResponse = {
 	TOTAL_DNO: number;
 	/** Arrears (SHORT) on the collector's cases that still owe; may arrive as text. */
 	TOTAL_OUTSTANDING: number | string | null;
+	/** Confirmed manual payments on those cases, all time; may arrive as text. */
+	TOTAL_COLLECTED?: number | string | null;
 } & Record<string, number | string | null | undefined>;
 
 /** One collector's row in the Summary Cases of Collector table. */
@@ -321,7 +324,40 @@ export type CollectorSummary = {
 	cases: number;
 	borrowers: number;
 	outstanding: number;
+	/** Confirmed manual payments on the collector's cases, all time. */
+	collected: number;
 };
+
+/** The Amount Collected column's period: all time, one month, or a date range. */
+export type CollectedPeriod =
+	| { kind: "all" }
+	| { kind: "month"; month: string }
+	| { kind: "range"; from: string; to: string };
+
+/** Response row of /dashboard/summary-cases/collected. */
+export type SummaryCollectedResponse = {
+	/** Blank for cases nobody is assigned to. */
+	OFFICER_ID: string | null;
+	TOTAL_COLLECTED: number | string | null;
+};
+
+/** "yyyy-MM-dd" bounds for a period, both inclusive; null for all time or an unfinished range. */
+export function collectedPeriodBounds(period: CollectedPeriod): { from: string; to: string } | null {
+	if (period.kind === "month") {
+		const [year, month] = period.month.split("-").map(Number);
+		if (!year || !month) return null;
+		const last = new Date(year, month, 0).getDate();
+		const mm = String(month).padStart(2, "0");
+		return { from: `${year}-${mm}-01`, to: `${year}-${mm}-${String(last).padStart(2, "0")}` };
+	}
+	if (period.kind === "range") {
+		if (!period.from || !period.to) return null;
+		return period.from <= period.to
+			? { from: period.from, to: period.to }
+			: { from: period.to, to: period.from };
+	}
+	return null;
+}
 
 /** Summary shown in the aging chart's "Report" side panel. */
 export type CollectionsPoint = {

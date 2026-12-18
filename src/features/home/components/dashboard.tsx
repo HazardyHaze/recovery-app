@@ -3,16 +3,14 @@
 import { useMemo, useState } from "react";
 import { AccountList } from "@/features/home/components/account-list";
 import { AccountDetail } from "@/features/home/components/account-detail";
-import { StatCards } from "@/features/home/components/stat-cards";
+import { LiveStatCards } from "@/features/home/components/live-stat-cards";
 import {
 	CASES_PAGE_SIZE,
 	type AssignedCase,
-	type AssignedTotals,
 	type CaseClassificationOptions,
-	type PromiseTotals,
 } from "@/features/home/data";
 import { useCaseDetail } from "@/features/home/use-case-detail";
-import { buildHomeStatOverrides } from "@/features/home/stat-overrides";
+import type { HomeStatSources } from "@/features/home/stat-overrides";
 import { accountFilterColumns } from "@/features/home/filters";
 import {
 	applyFilters,
@@ -21,14 +19,11 @@ import {
 } from "@/hooks/use-data-filter";
 
 type DashboardProps = {
-	/** Assigned accounts and the distinct customers behind them. */
-	assignedTotals?: AssignedTotals;
-	/** Outstanding balance and how many cases carry one; undefined if the call failed. */
-	outstanding?: { total: number; caseCount: number };
-	/** Confirmed manual payments on the caller's cases; undefined if the call failed. */
-	totalPaid?: number;
-	/** Promised amount still awaited (PTP cases); undefined if the call failed. */
-	promises?: PromiseTotals;
+	/**
+	 * The card figures — assigned, outstanding, total paid and promises — still
+	 * loading; each card fills in on its own, so the list never waits for them.
+	 */
+	stats: HomeStatSources;
 	/** Every assigned case, or null when the call failed. */
 	cases: AssignedCase[] | null;
 	/** Values the classification chips offer; empty lists leave them read-only. */
@@ -36,10 +31,7 @@ type DashboardProps = {
 };
 
 export function Dashboard({
-	assignedTotals,
-	outstanding,
-	totalPaid,
-	promises,
+	stats,
 	cases,
 	classificationOptions,
 }: DashboardProps) {
@@ -109,19 +101,12 @@ export function Dashboard({
 			selectedCase?.entity,
 		);
 
-	// Shared with Home (Temporary), so the cards read the same on both.
-	const statOverrides = buildHomeStatOverrides({
-		assignedTotals,
-		outstanding,
-		totalPaid,
-		promises,
-	});
-
 	return (
 		// The shell bounds its content area to the viewport, so flex-1 here
 		// resolves to the space the stat cards leave behind.
 		<div className="flex min-h-0 flex-1 flex-col gap-4">
-			<StatCards overrides={statOverrides} />
+			{/* Shared with Home (Temporary), so the cards read the same on both. */}
+			<LiveStatCards sources={stats} />
 			{/* The grid takes the height the stat cards leave behind; both columns
 			    then stretch to match it. */}
 			<div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-4">
@@ -181,11 +166,12 @@ export function Dashboard({
 							if (selectedCase?.id) patchCase(selectedCase.id, patch);
 						}}
 						mobileNumbers={selectedCase?.mobileNumbers}
+						numberRemarks={selectedCase?.numberRemarks}
 						// Patched in place rather than refetched: there is no endpoint to
 						// re-read a single case, and reloading would lose the scroll.
-						onNumbersChange={(mobileNumbers) => {
+						onNumbersChange={(mobileNumbers, numberRemarks) => {
 							if (selectedCase?.id) {
-								patchCase(selectedCase.id, { mobileNumbers });
+								patchCase(selectedCase.id, { mobileNumbers, numberRemarks });
 							}
 						}}
 						onRemarkChange={(remark) => {

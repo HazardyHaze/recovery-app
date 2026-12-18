@@ -116,7 +116,7 @@ export function ReasonBreakdownTable({
 	}, [visible]);
 
 	return (
-		<Card className="gap-0 py-0">
+		<Card className="flex h-full flex-col gap-0 py-0">
 			<CardHeader className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
 				<CardTitle className="text-base">
 					Reason Breakdown
@@ -157,12 +157,12 @@ export function ReasonBreakdownTable({
 					</div>
 				</div>
 			</CardHeader>
-			<CardContent className="px-0 pb-2">
+			<CardContent className="min-h-0 flex-1 px-0 pb-2">
 				{/* Capped height with the header pinned. The cap goes on Table's own
 				    container (which is overflow-x-auto) rather than a wrapper div —
 				    sticky resolves against the nearest scroll container, so an outer
 				    div would leave the header scrolling away inside the inner one. */}
-				<Table containerClassName="scrollbar-thin max-h-[28rem] overflow-auto">
+				<Table containerClassName="scrollbar-thin max-h-[22rem] overflow-auto">
 						{/* bg-card, not muted: the header just needs to be opaque so rows
 						    don't scroll through it — the grey is for the total rows. */}
 						<TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card">

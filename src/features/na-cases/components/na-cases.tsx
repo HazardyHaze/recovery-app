@@ -14,6 +14,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { ManageFields } from "@/components/ui/manage-fields";
+import { ExportButton } from "@/components/ui/export-button";
 import {
 	Sheet,
 	SheetClose,
@@ -38,6 +39,32 @@ import {
 import { COLUMNS, NaCaseTable } from "@/features/na-cases/components/na-case-table";
 import { FILTERABLE_COLUMNS } from "@/features/na-cases/filters";
 import { NA_CASE_PAGE_SIZE, type NaCase } from "@/features/na-cases/data";
+
+/** A case's exported value for a column — what the cell shows, as text. */
+function exportValue(row: NaCase, key: string): string | null {
+	switch (key) {
+		case "customer":
+			return row.name;
+		case "ic":
+			return row.nric;
+		case "accountNo":
+			return row.accountNo;
+		case "entity":
+			return row.entity;
+		case "blCode":
+			return row.blCode;
+		case "aging":
+			return row.agingMonth;
+		case "reason":
+			return row.reason;
+		case "acctType":
+			return row.acctType;
+		case "assignedTo":
+			return row.officerName || row.officerId || "Unassigned";
+		default:
+			return null;
+	}
+}
 
 /** The entity select's "no entity filter" option. */
 const ALL_ENTITIES = "__all_entities__";
@@ -245,6 +272,16 @@ export function NaCases({ cases, loadError, renderDetail }: NaCasesProps) {
 					hidden={hidden}
 					onChange={setHidden}
 					onReset={resetColumns}
+				/>
+				<ExportButton
+					// The columns shown, in order — less the row number and the link.
+					columns={visibleColumns
+						.filter((column) => column.key !== "no" && column.key !== "open")
+						.map((column) => ({ key: column.key, label: column.label }))}
+					rows={ordered}
+					pageRows={pageCases}
+					value={exportValue}
+					fileName={entity ? `NA Cases ${entity}` : "NA Cases"}
 				/>
 			</div>
 

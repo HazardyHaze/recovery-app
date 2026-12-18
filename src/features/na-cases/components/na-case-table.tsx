@@ -57,6 +57,12 @@ export const COLUMNS: ColumnDef[] = [
 		sortBy: (row: NaCase) => row.entity,
 	},
 	{
+		key: "blCode",
+		label: "BL Code",
+		width: 90,
+		sortBy: (row: NaCase) => row.blCode,
+	},
+	{
 		key: "aging",
 		label: "Aging Since",
 		width: 110,
@@ -253,6 +259,7 @@ function NaCaseRow({
 				)}
 			</TableCell>
 		),
+		blCode: <TableCell className="truncate">{orDash(row.blCode)}</TableCell>,
 		aging: (
 			<TableCell className="tabular-nums">{orDash(row.agingMonth)}</TableCell>
 		),

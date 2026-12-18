@@ -6,6 +6,7 @@ import {
 	type LucideIcon,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { stats, type StatCard, type StatPart } from "@/features/home/data";
 
@@ -36,12 +37,17 @@ type StatCardsProps = {
 		string,
 		{ value: string; caption?: string; parts?: StatPart[] }
 	>;
+	/**
+	 * Card keys whose figure is still loading: they show a placeholder bar
+	 * rather than "Unavailable", which would read as a failed call.
+	 */
+	loading?: readonly string[];
 };
 
 /** Stands in for a figure we don't have, so it can't be misread as zero. */
 const UNAVAILABLE = "—";
 
-export function StatCards({ overrides }: StatCardsProps) {
+export function StatCards({ overrides, loading = [] }: StatCardsProps) {
 	// The mock supplies each card's identity (key, label, icon, tone) only. Its
 	// values are never shown: a missing override means the call failed, and
 	// "RM 0.00" would read as a real balance rather than a missing one.
@@ -84,7 +90,13 @@ export function StatCards({ overrides }: StatCardsProps) {
 								<p className="text-xs text-muted-foreground">
 									{stat.label}
 								</p>
-								{stat.parts ? (
+								{loading.includes(stat.key) ? (
+									<div className="mt-1 space-y-1.5" aria-busy="true">
+										<span className="sr-only">Loading…</span>
+										<Skeleton className="h-6 w-28" />
+										<Skeleton className="h-3 w-20" />
+									</div>
+								) : stat.parts ? (
 									// Two figures that only mean something together, split by a
 									// rule rather than stacked. No caption row — each part
 									// carries its own label.

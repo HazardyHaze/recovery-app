@@ -1,26 +1,25 @@
-import { getServerSession } from "next-auth";
+import { Suspense } from "react";
 import { cn } from "@/lib/utils";
+import { getSession } from "@/lib/session";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppHeader } from "@/components/layout/app-header";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { DialerScripts } from "@/components/layout/dialer-scripts";
-import { authOptions } from "@/lib/auth";
+import { HeaderSlotProvider } from "@/components/layout/header-slot";
 import { getNewCaseCount } from "@/features/new-case/api";
 
 /**
- * App chrome, and the one place the sidebar's nav counts are fetched.
+ * App chrome: sidebar, header and the scrolling content area.
  *
- * The counts live here rather than in the sidebar because that is a client
- * component on every page: fetching there would mean a request per navigation
- * and a badge that pops in after paint. `getNewCaseCount` revalidates, so the
- * cost across a session is one call a minute rather than one per page.
+ * Rendered once by the (app) layout, which stays mounted while the user moves
+ * between pages — so the chrome, the dialer scripts and the nav counts are
+ * set up once per visit instead of on every click, and only the content area
+ * changes (showing the layout's loading state while the next page loads).
+ *
+ * Nothing here waits on the network: the sidebar draws at once without its
+ * counts and is swapped for the counted one when they arrive.
  */
-export async function AppShell({ children }: { children: React.ReactNode }) {
-	const session = await getServerSession(authOptions);
-
-	// Null on failure, which hides the badge rather than showing a wrong number.
-	const newCase = await getNewCaseCount(session?.accessToken);
-
+export function AppShell({ children }: { children: React.ReactNode }) {
 	return (
 		<SidebarProvider
 			className={cn(
@@ -30,24 +29,42 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
 		>
 			{/* Loads the vendor dialer only for collectors — see the component. */}
 			<DialerScripts />
-			<AppSidebar badges={{ newCase }} />
+			<Suspense fallback={<AppSidebar />}>
+				<SidebarWithCounts />
+			</Suspense>
 			{/* h-svh matches the fixed sidebar; min-h-0 lets the content area below
 			    shrink so pages can scroll internally instead of past the viewport. */}
 			<SidebarInset className="h-svh min-h-0 overflow-hidden bg-muted dark:bg-background">
-				<AppHeader />
-				<div
-					className={cn(
-						// overflow-auto so long pages (dashboard, analytics) scroll here;
-						// pages that manage their own scrolling just never overflow.
-						// scrollbar-thin: this is the page scroller, not html, so the
-						// app-wide rule on <html> doesn't reach it.
-						"scrollbar-thin flex min-h-0 flex-1 flex-col overflow-auto p-4 md:p-6",
-						"mx-auto w-full max-w-(--app-wrapper-max-width)"
-					)}
-				>
-					{children}
-				</div>
+				<HeaderSlotProvider>
+					<AppHeader />
+					<div
+						className={cn(
+							// overflow-auto so long pages (dashboard, analytics) scroll here;
+							// pages that manage their own scrolling just never overflow.
+							// scrollbar-thin: this is the page scroller, not html, so the
+							// app-wide rule on <html> doesn't reach it.
+							"scrollbar-thin flex min-h-0 flex-1 flex-col overflow-auto p-4 md:p-6",
+							"mx-auto w-full max-w-(--app-wrapper-max-width)"
+						)}
+					>
+						{children}
+					</div>
+				</HeaderSlotProvider>
 			</SidebarInset>
 		</SidebarProvider>
 	);
+}
+
+/**
+ * The sidebar with its nav counts — the one place they're fetched. Streamed in
+ * behind the count-less sidebar, so a slow count never holds up the page.
+ *
+ * `getNewCaseCount` reads the whole new-case list (~3,185 rows) to count it,
+ * which is why it must not sit in front of every page.
+ */
+async function SidebarWithCounts() {
+	const session = await getSession();
+	// Null on failure, which hides the badge rather than showing a wrong number.
+	const newCase = await getNewCaseCount(session?.accessToken);
+	return <AppSidebar badges={{ newCase }} />;
 }

@@ -10,8 +10,6 @@ import {
 	Sparkles,
 	type LucideIcon,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { CallStat } from "@/features/analytics/data";
 
@@ -39,56 +37,56 @@ const TREND_ICONS: Record<CallStat["trend"], LucideIcon> = {
  * celebrate in the same colour as real growth.
  */
 const TREND_STYLES: Record<CallStat["trend"], string> = {
-	up: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
-	down: "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400",
-	flat: "border-border bg-muted text-muted-foreground",
-	new: "border-border bg-muted text-muted-foreground",
+	up: "text-emerald-700 dark:text-emerald-400",
+	down: "text-red-700 dark:text-red-400",
+	flat: "text-muted-foreground",
+	new: "text-muted-foreground",
 };
 
-type CallStatCardsProps = {
+type CallStatsBarProps = {
 	stats: CallStat[];
 };
 
-export function CallStatCards({ stats }: CallStatCardsProps) {
+/**
+ * The page's headline figures in one line, for the app header beside the
+ * "Call Analytics" title — so the call log below gets the page to itself.
+ * Each figure keeps its week-over-week change; the full wording ("vs last
+ * week") is in its tooltip, as the header has no room to spell it out.
+ */
+export function CallStatsBar({ stats }: CallStatsBarProps) {
 	return (
-		<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+		<dl className="flex items-center gap-5 whitespace-nowrap">
 			{stats.map((stat) => {
 				const Icon = ICONS[stat.icon];
 				const TrendIcon = TREND_ICONS[stat.trend];
 				return (
-					<Card key={stat.key}>
-						<CardContent className="flex flex-col gap-2">
-							<div className="flex items-center justify-between">
-								<p className="text-xs tracking-wide text-muted-foreground uppercase">
-									{stat.label}
-								</p>
-								<Icon className="size-4 text-muted-foreground" />
-							</div>
-							<p className="text-2xl font-semibold tabular-nums">
-								{stat.value}
-							</p>
-							{/* "vs last week" spelled out beside the chip: a bare "+12%"
-							    gives no baseline, and the comparison window is the one
-							    thing a reader has to assume otherwise. Omitted for "New
-							    this week", which already names its own period. */}
-							<div className="flex items-center gap-1.5">
-								<Badge
-									variant="secondary"
-									className={cn("w-fit", TREND_STYLES[stat.trend])}
-								>
-									<TrendIcon className="size-3" />
-									{stat.delta}
-								</Badge>
-								{stat.trend !== "new" && (
-									<span className="text-xs text-muted-foreground">
-										vs last week
-									</span>
-								)}
-							</div>
-						</CardContent>
-					</Card>
+					<div
+						key={stat.key}
+						className="flex items-center gap-1.5 text-xs"
+						title={
+							stat.trend === "new"
+								? `${stat.label}: ${stat.value} — ${stat.delta}`
+								: `${stat.label}: ${stat.value} — ${stat.delta} vs last week`
+						}
+					>
+						<Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+						<dt className="text-muted-foreground">{stat.label}</dt>
+						<dd className="font-semibold tabular-nums">{stat.value}</dd>
+						<dd
+							className={cn(
+								"flex items-center gap-0.5 tabular-nums",
+								TREND_STYLES[stat.trend],
+							)}
+						>
+							<TrendIcon className="size-3" aria-hidden />
+							{stat.trend === "new" ? null : stat.delta}
+							<span className="sr-only">
+								{stat.trend === "new" ? stat.delta : " vs last week"}
+							</span>
+						</dd>
+					</div>
 				);
 			})}
-		</div>
+		</dl>
 	);
 }

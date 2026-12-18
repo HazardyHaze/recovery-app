@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useSession } from "next-auth/react";
 import { Dialog } from "@base-ui/react/dialog";
 import {
+	Phone,
 	PhoneCall,
 	HandCoins,
 	Banknote,
@@ -42,6 +43,7 @@ import {
 	type ActivityItem,
 	type ActivityKind,
 	type AddUpdateRequest,
+	type NumberRemarks,
 } from "@/features/home/data";
 
 /**
@@ -101,6 +103,15 @@ type AddUpdateDrawerProps = {
 		nric: string;
 		name: string;
 	};
+	/** The case's numbers on record — any update can note which one was used. */
+	contactNumbers?: string[];
+	/** Remarks on those numbers, by number — shown beside each. */
+	numberRemarks?: NumberRemarks;
+	/**
+	 * The number last dialled from the call picker, if any: preselected, since
+	 * the update being logged usually came out of that call.
+	 */
+	lastDialled?: string;
 };
 
 /** Largest receipt accepted, in bytes. */
@@ -127,12 +138,22 @@ export function AddUpdateDrawer({
 	onSubmit,
 	onRemarkChange,
 	customer,
+	contactNumbers = [],
+	numberRemarks = {},
+	lastDialled,
 }: AddUpdateDrawerProps) {
 	const { data: session } = useSession();
 	const [kind, setKind] = useState<ActivityKind>("promise");
 	const [amount, setAmount] = useState("");
 	const [date, setDate] = useState("");
 	const [outcome, setOutcome] = useState(CALL_OUTCOMES[0].code);
+	// The number the customer was reached on, for any type. Null until the
+	// officer chooses — then the last dialled number stands in; "" is an
+	// explicit "not noted".
+	const [pickedContact, setPickedContact] = useState<string | null>(null);
+	const contact =
+		pickedContact ??
+		(lastDialled && contactNumbers.includes(lastDialled) ? lastDialled : "");
 	const [paymentOutcome, setPaymentOutcome] = useState(PAYMENT_OUTCOMES[0].code);
 	const [notes, setNotes] = useState("");
 	const [saving, setSaving] = useState(false);
@@ -189,6 +210,9 @@ export function AddUpdateDrawer({
 		if (kind === "payment" && !bank) fields.push("Bank");
 		if (needsAmount && !amountValid) fields.push("Amount (RM)");
 		if (needsDate && !date) fields.push(dateLabel);
+		// Required, so Finance always has proof to check a payment against. Once
+		// it's in S3 a retry doesn't need it picked again.
+		if (kind === "payment" && !receipt && !receiptUploaded) fields.push("Receipt");
 		if (kind === "remark" && !notes.trim()) fields.push("Notes");
 		return fields;
 	};
@@ -208,6 +232,7 @@ export function AddUpdateDrawer({
 		setAmount("");
 		setDate("");
 		setOutcome(CALL_OUTCOMES[0].code);
+		setPickedContact(null);
 		setPaymentOutcome(PAYMENT_OUTCOMES[0].code);
 		setNotes("");
 		setError(null);
@@ -259,6 +284,8 @@ export function AddUpdateDrawer({
 		if (notes.trim()) body.notes = notes.trim();
 		if (needsAmount && amount) body.amount = Number(amount);
 		if (kind === "call") body.outcome = outcome;
+		// Any type: which of the case's numbers the customer was reached on.
+		if (contact) body.contactNumber = contact;
 		if (kind === "payment") {
 			body.outcome = paymentOutcome;
 			if (date) body.paymentDate = date;
@@ -363,6 +390,8 @@ export function AddUpdateDrawer({
 						paymentOutcome,
 				);
 			}
+			// After the outcome, as the timeline shows it after a reload.
+			if (contact) parts.push(`Called ${contact}`);
 			if (kind === "payment" && bank) parts.push(bank);
 			if (needsAmount && amount) parts.push(`RM ${amount}`);
 			if (needsDate && date) {
@@ -483,6 +512,49 @@ export function AddUpdateDrawer({
 						</div>
 					) : null}
 
+					{/* Every type: which of the case's numbers the customer was reached on. */}
+					<div className="space-y-2.5">
+						<span className="block text-sm font-medium">
+							Contact number
+							<span className="ml-1 text-xs font-normal text-muted-foreground">
+								(optional)
+							</span>
+						</span>
+						{contactNumbers.length === 0 ? (
+							<p className="text-xs text-muted-foreground">
+								No number on record for this case.
+							</p>
+						) : (
+							<div className="flex flex-col gap-2" role="radiogroup" aria-label="Contact number">
+								{contactNumbers.map((number) => {
+									const chosen = contact === number;
+									return (
+										<button
+											key={number}
+											type="button"
+											role="radio"
+											aria-checked={chosen}
+											// Clicking the chosen number again unpicks it — the field is optional.
+											onClick={() => setPickedContact(chosen ? "" : number)}
+											className={cn(
+												"flex items-center gap-2.5 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors",
+												chosen ? SELECTED_CHIP : "text-muted-foreground hover:bg-muted",
+											)}
+										>
+											<Phone className="size-3.5 shrink-0" />
+											<span className="tabular-nums">{number}</span>
+											{numberRemarks[number] ? (
+												<span className="min-w-0 truncate font-normal opacity-80" title={numberRemarks[number]}>
+													· {numberRemarks[number]}
+												</span>
+											) : null}
+										</button>
+									);
+								})}
+							</div>
+						)}
+					</div>
+
 					{kind === "payment" ? (
 						<div className="space-y-2.5">
 							<span className="block text-sm font-medium">Payment</span>
@@ -589,8 +661,9 @@ export function AddUpdateDrawer({
 						<div className="space-y-2">
 							<span className="block text-sm font-medium">
 								Receipt
+								<span className="ml-0.5 text-destructive">*</span>
 								<span className="ml-1 text-xs font-normal text-muted-foreground">
-									(PDF, optional)
+									(PDF)
 								</span>
 							</span>
 							{receipt ? (
@@ -612,7 +685,13 @@ export function AddUpdateDrawer({
 							) : (
 								// A label wrapping a hidden input, so the whole dashed box
 								// opens the file picker and stays keyboard-reachable.
-								<label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-(--sidebar-accent)/50 p-3 text-sm text-(--sidebar-accent) transition-colors hover:bg-(--sidebar-accent)/5 focus-within:ring-2 focus-within:ring-(--sidebar-accent) dark:text-blue-400">
+								<label
+									className={cn(
+										"flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-(--sidebar-accent)/50 p-3 text-sm text-(--sidebar-accent) transition-colors hover:bg-(--sidebar-accent)/5 focus-within:ring-2 focus-within:ring-(--sidebar-accent) dark:text-blue-400",
+										// Red once a save was refused without it, like the other fields.
+										!receiptUploaded && missing.includes("Receipt") && "border-destructive",
+									)}
+								>
 									<Upload className="size-4" />
 									Upload Receipt (PDF)
 									<input
@@ -683,7 +762,7 @@ export function AddUpdateDrawer({
 							disabled={!canSave || saving}
 							className="bg-(--sidebar-accent) text-(--sidebar-accent-foreground) hover:bg-(--sidebar-accent)/90"
 						>
-							{saving ? "Saving…" : "Save update"}
+							{saving ? "Saving…" : "Save Update"}
 						</Button>
 					</SheetFooter>
 				</form>

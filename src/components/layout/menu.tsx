@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { LayoutDashboardIcon, UsersIcon, ChartPieIcon, UserIcon, PlugIcon, House, ChartSpline, UserCog, FilePlus2, CircleDashed, LayoutList, UserX } from "lucide-react";
+import { LayoutDashboardIcon, UsersIcon, ChartPieIcon, UserIcon, PlugIcon, House, ChartSpline, UserCog, FilePlus2, LayoutList, Gavel } from "lucide-react";
 
 export type SidebarNavItem = {
 	title: string;
@@ -13,7 +13,25 @@ export type SidebarNavItem = {
 	 * import, while the counts are fetched per request in the shell.
 	 */
 	badgeKey?: NavBadgeKey;
+	/**
+	 * Other routes that count as this item — for pages reached through tabs
+	 * inside it, so the item stays highlighted and titles the header there.
+	 */
+	matchPaths?: string[];
 };
+
+/**
+ * True when `pathname` is this item's page, a page beneath it (e.g. an
+ * Insolvency case under /insolvency), or one of its tabs.
+ */
+export function isNavItemActive(item: SidebarNavItem, pathname: string): boolean {
+	if (!item.path) return false;
+	return (
+		pathname === item.path ||
+		pathname.startsWith(`${item.path}/`) ||
+		(item.matchPaths?.includes(pathname) ?? false)
+	);
+}
 
 /** Nav items that can carry a count. */
 export type NavBadgeKey = "newCase";
@@ -78,20 +96,15 @@ export const navGroups: SidebarNavGroup[] = [
 					<UserCog
 					/>
 				),
+				// Previous Cases, NA Cases and Monthly Collection are tabs on this page — see
+				// CaseTabs — rather than items of their own.
+				matchPaths: ["/unassigned-case", "/na-cases", "/payments"],
 			},
 			{
-				title: "Unassigned Case",
-				path: "/unassigned-case",
+				title: "Insolvency",
+				path: "/insolvency",
 				icon: (
-					<UserX
-					/>
-				),
-			},
-			{
-				title: "NA Cases",
-				path: "/na-cases",
-				icon: (
-					<CircleDashed
+					<Gavel
 					/>
 				),
 			},

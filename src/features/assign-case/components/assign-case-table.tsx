@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import {
 	Table,
 	TableBody,
+	TableHead,
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
@@ -21,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { AssignCaseRow } from "@/features/assign-case/components/assign-case-row";
 import { DataFilter } from "@/components/ui/data-filter";
 import { ManageFields } from "@/components/ui/manage-fields";
+import { ExportButton, type ExportColumn } from "@/components/ui/export-button";
 import {
 	ResizableHead,
 	useColumnWidths,
@@ -31,6 +33,8 @@ import {
 import {
 	ASSIGN_CASE_PAGE_SIZE,
 	ENTITIES,
+	formatRM,
+	remarkLabel,
 	type AssignCase,
 	type AssignCaseOptions,
 	type Entity,
@@ -55,16 +59,11 @@ const GRID = "[&_td]:border-r [&_th]:border-r [&_td:last-child]:border-r-0 [&_th
  * since `table-fixed` maps widths onto cells positionally.
  */
 export const COLUMNS: ColumnDef[] = [
-	// No `sortBy` on No. (it numbers the current order), Action (a button), or
-	// the five editable fields — reordering a row while it is being edited would
-	// move it out from under the officer.
+	// Home (Temporary)'s 17 columns, in its order — then Assign Case's own
+	// editing columns. No `sortBy` on No. (it numbers the current order), Open,
+	// Action (buttons), or the editable fields — reordering a row while it is
+	// being edited would move it out from under the officer.
 	{ key: "no", label: "No.", width: 60, align: "right" },
-	{
-		key: "accountNo",
-		label: "Account No",
-		width: 120,
-		sortBy: (row: AssignCase) => row.accountNo,
-	},
 	{
 		key: "customer",
 		label: "Customer",
@@ -73,10 +72,22 @@ export const COLUMNS: ColumnDef[] = [
 	},
 	{ key: "ic", label: "IC", width: 130, sortBy: (row: AssignCase) => row.nric },
 	{
+		key: "accountNo",
+		label: "Account No",
+		width: 120,
+		sortBy: (row: AssignCase) => row.accountNo,
+	},
+	{
 		key: "entity",
 		label: "Entity",
 		width: 80,
 		sortBy: (row: AssignCase) => row.entity,
+	},
+	{
+		key: "blCode",
+		label: "BL Code",
+		width: 90,
+		sortBy: (row: AssignCase) => row.blCode,
 	},
 	{
 		key: "aging",
@@ -86,76 +97,118 @@ export const COLUMNS: ColumnDef[] = [
 		sortBy: (row: AssignCase) => row.agingMonth,
 	},
 	{
+		key: "disbursedDate",
+		label: "Disbursement Date",
+		width: 140,
+		sortBy: (row: AssignCase) => row.disbursedDate,
+	},
+	{
+		key: "remark",
+		label: "Remark",
+		width: 130,
+		sortBy: (row: AssignCase) => row.remark,
+	},
+	{
+		key: "recentOutcome",
+		label: "Call Outcome",
+		width: 130,
+		sortBy: (row: AssignCase) => row.recentCallOutcome,
+	},
+	{ key: "reason", label: "Reason", width: 170 },
+	{
 		key: "outstanding",
 		label: "Outstanding",
-		width: 120,
+		width: 130,
 		align: "right",
 		sortBy: (row: AssignCase) => row.outstanding,
 	},
 	{
-		key: "manualPaid",
-		label: "Manual Paid",
-		width: 120,
-		align: "right",
-		sortBy: (row: AssignCase) => row.manualPaidConfirm,
-	},
-	{
-		key: "totalOutstanding",
-		label: "Total Outstanding",
+		key: "loanAmount",
+		label: "Loan Amount",
 		width: 140,
 		align: "right",
-		sortBy: (row: AssignCase) => row.totalOutstanding,
+		sortBy: (row: AssignCase) => row.loanAmount,
 	},
+	{
+		key: "settlement",
+		label: "Settlement Amount",
+		width: 150,
+		align: "right",
+		sortBy: (row: AssignCase) => row.settlement,
+	},
+	{
+		key: "address",
+		label: "Customer Full Address",
+		width: 280,
+		sortBy: (row: AssignCase) => row.fullAddress,
+	},
+	{ key: "assignedTo", label: "Officer", width: 190 },
+	// No header text: opens the case in a new tab.
+	{ key: "open", label: "", width: 44 },
+	// Assign Case's own, after the shared 17.
+	{ key: "acctType", label: "Acct Type", width: 170 },
 	{ key: "mobile", label: "Mobile Number", width: 150 },
 	{ key: "office", label: "Office Number", width: 150 },
-	{ key: "reason", label: "Reason", width: 170 },
-	{ key: "acctType", label: "Acct Type", width: 170 },
-	{ key: "assignedTo", label: "Assigned To", width: 190 },
-	{
-		key: "recentOutcome",
-		label: "Recent Outcome",
-		width: 130,
-		sortBy: (row: AssignCase) => row.recentCallOutcome,
-	},
-	{ key: "job", label: "Job", width: 150, sortBy: (row: AssignCase) => row.job },
-	{
-		key: "grade",
-		label: "Grade",
-		width: 80,
-		sortBy: (row: AssignCase) => row.grade,
-	},
-	{
-		key: "employer",
-		label: "Employer",
-		width: 200,
-		sortBy: (row: AssignCase) => row.employerName,
-	},
-	{
-		key: "employerAddress",
-		label: "Employer Address",
-		width: 220,
-		sortBy: (row: AssignCase) => row.employerAddress,
-	},
-	{
-		key: "city",
-		label: "City",
-		width: 120,
-		sortBy: (row: AssignCase) => row.employerCity,
-	},
-	{
-		key: "poscode",
-		label: "Poscode",
-		width: 90,
-		sortBy: (row: AssignCase) => row.employerPoscode,
-	},
-	{
-		key: "state",
-		label: "State",
-		width: 130,
-		sortBy: (row: AssignCase) => row.employerState,
-	},
 	{ key: "action", label: "Action", width: 100 },
 ];
+
+/** The money columns, totalled over the rows on screen in the header. */
+const MONEY_TOTALS: Record<string, (row: AssignCase) => number | null> = {
+	outstanding: (row) => row.outstanding,
+	loanAmount: (row) => row.loanAmount,
+	settlement: (row) => row.settlement,
+};
+
+/** Columns with no data to export: the row number, the link, the buttons. */
+const NOT_EXPORTED = new Set(["no", "open", "action"]);
+
+/**
+ * A case's exported value for a column — what the cell shows, as text, with
+ * money as numbers. Saved values only: an edit still unsaved in a row is not
+ * the case's state yet.
+ */
+function exportValue(row: AssignCase, key: string): string | number | null {
+	switch (key) {
+		case "customer":
+			return row.name;
+		case "ic":
+			return row.nric;
+		case "accountNo":
+			return row.accountNo;
+		case "entity":
+			return row.entity;
+		case "blCode":
+			return row.blCode;
+		case "aging":
+			return row.agingMonth;
+		case "disbursedDate":
+			return row.disbursedDate;
+		case "remark":
+			return row.remark ? remarkLabel(row.remark) : "Not touch yet";
+		case "recentOutcome":
+			return row.recentCallOutcome;
+		case "reason":
+			return row.reason;
+		case "outstanding":
+			return row.outstanding;
+		case "loanAmount":
+			return row.loanAmount;
+		case "settlement":
+			return row.settlement;
+		case "address":
+			return row.fullAddress;
+		case "assignedTo":
+			return row.officerName || "Unassigned";
+		case "acctType":
+			return row.acctType;
+		case "mobile":
+			return row.mobileNumbers.join(", ");
+		case "office":
+			return row.officeNumbers.join(", ");
+		default:
+			return null;
+	}
+}
 
 type AssignCaseTableProps = {
 	/** The current page's rows. */
@@ -184,6 +237,10 @@ type AssignCaseTableProps = {
 	/** Column ordering — applied by the parent, which holds the unpaged rows. */
 	sort: SortState;
 	onSortChange: (key: string) => void;
+	/** Every row matching the search and filters, sorted — what Export writes. */
+	matchingRows: AssignCase[];
+	/** The tab's name, for the exported file, e.g. "Assign Case". */
+	exportName: string;
 };
 
 export function AssignCaseTable({
@@ -204,6 +261,8 @@ export function AssignCaseTable({
 	allRows,
 	sort,
 	onSortChange,
+	matchingRows,
+	exportName,
 }: AssignCaseTableProps) {
 	// No bulk width reset in the toolbar — double-clicking a resize handle still
 	// restores one column's default, which is the finer-grained way back.
@@ -215,6 +274,16 @@ export function AssignCaseTable({
 
 	// Passed to every row so the cells line up with the header after a hide.
 	const columnKeys = visibleColumns.map((column) => column.key);
+
+	// The file follows the table: the columns shown, in their order.
+	const exportColumns: ExportColumn[] = visibleColumns
+		.filter((column) => !NOT_EXPORTED.has(column.key))
+		.map((column) => ({
+			key: column.key,
+			label: column.label,
+			kind: column.key in MONEY_TOTALS ? "money" : "text",
+			width: Math.max(10, Math.round((widths[column.key] ?? column.width) / 7)),
+		}));
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -259,6 +328,13 @@ export function AssignCaseTable({
 					hidden={hidden}
 					onChange={setHidden}
 					onReset={resetColumns}
+				/>
+				<ExportButton
+					columns={exportColumns}
+					rows={matchingRows}
+					pageRows={cases}
+					value={exportValue}
+					fileName={`${exportName} ${entity}`}
 				/>
 			</div>
 
@@ -313,6 +389,35 @@ export function AssignCaseTable({
 							    indistinguishable from the rows there, while dark mode already
 							    reads well. Opaque either way, for the sticky scroll. */}
 							<TableHeader className="sticky top-0 z-10 bg-muted dark:bg-background">
+								{/* Page totals, above the column names, as on Home (Temporary):
+								    the money columns, over the rows currently shown. */}
+								<TableRow className="border-b-0 hover:bg-transparent">
+									{visibleColumns.map((column, index) => {
+										const read = MONEY_TOTALS[column.key];
+										const sum = read
+											? cases.reduce((total, row) => total + (read(row) ?? 0), 0)
+											: undefined;
+										return (
+											<TableHead
+												key={column.key}
+												className={cn(
+													"h-8 text-right text-xs font-semibold whitespace-nowrap tabular-nums",
+													column.key === "outstanding" ? "text-destructive" : "text-foreground",
+												)}
+											>
+												{sum !== undefined ? (
+													<span title={`Total of the ${cases.length} cases on this page`}>
+														{formatRM(sum)}
+													</span>
+												) : index === 0 ? (
+													<span className="text-[0.6875rem] font-medium tracking-wider text-muted-foreground uppercase">
+														Σ
+													</span>
+												) : null}
+											</TableHead>
+										);
+									})}
+								</TableRow>
 								{/* Editable columns sit together after the identity block, so a
 								    user scrolls once to reach everything they can change. */}
 								<TableRow className="[&>th]:whitespace-nowrap">

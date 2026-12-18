@@ -3,7 +3,10 @@
 import { useState } from "react";
 import { useSession } from "next-auth/react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { getAssignCases } from "@/features/assign-case/api";
+import {
+	getAssignCases,
+	getPreviousMonthsCases,
+} from "@/features/assign-case/api";
 import {
 	ASSIGN_CASE_PAGE_SIZE,
 	DEFAULT_ENTITY,
@@ -35,17 +38,12 @@ type AssignCaseProps = {
 	/** Why the server-side fetch failed, shown inline rather than only logged. */
 	loadError?: string | null;
 	/**
-	 * The Unassigned Case tab: only cases with no collector, no reason and no
-	 * account type. A row that gains any of them on save drops out of the list,
-	 * so the page works as a queue that empties as cases are assigned.
+	 * The Unassigned Case tab: reads assign-case/previous-months — earlier
+	 * months' cases never classified — instead of the latest month's list.
+	 * The backend does all the filtering, so the rows are shown as they come.
 	 */
 	unassignedOnly?: boolean;
 };
-
-/** No collector, reason or account type yet — the Unassigned Case queue. */
-function isUnassigned(row: AssignCaseRow): boolean {
-	return !row.officerId.trim() && !row.reason && !row.acctType;
-}
 
 export function AssignCase({
 	cases,
@@ -74,7 +72,9 @@ export function AssignCase({
 		setFilters(EMPTY_FILTERS);
 		setLoading(true);
 		try {
-			setRows(await getAssignCases(next, session?.accessToken));
+			// Each tab refetches from its own list, as its page server-rendered.
+			const fetchCases = unassignedOnly ? getPreviousMonthsCases : getAssignCases;
+			setRows(await fetchCases(next, session?.accessToken));
 		} catch (error) {
 			console.error("Could not load cases for entity", next, error);
 			setRows(null);
@@ -83,9 +83,8 @@ export function AssignCase({
 		}
 	};
 
-	// assign-case/list already holds only cases with no reason and no account
-	// type; the Unassigned tab narrows that to those with no collector either.
-	const all = unassignedOnly ? (rows ?? []).filter(isUnassigned) : (rows ?? []);
+	// Both lists arrive already filtered by the backend.
+	const all = rows ?? [];
 
 	// Filtered client-side: the endpoint takes no search parameter, and the
 	// whole entity is already in memory.
@@ -104,7 +103,7 @@ export function AssignCase({
 	const filtered = applyFilters(searched, filters, FILTERABLE_COLUMNS);
 
 	// Ordered before paging, so a sort spans the whole filtered set rather than
-	// rearranging the 25 rows in view.
+	// rearranging the 50 rows in view.
 	const ordered = sortRows(filtered, COLUMNS, sort);
 
 	const total = ordered.length;
@@ -118,10 +117,14 @@ export function AssignCase({
 
 	// Patch the edited row in place rather than refetching the entity — the
 	// update returns the saved case, so a round trip would add nothing.
+	// Matched the way the update addresses it — entity and D_NO — and each
+	// row keeps its own ROW_ID, which the table keys rows on.
 	const handleSaved = (updated: AssignCaseRow) => {
 		setRows((current) =>
 			(current ?? []).map((row) =>
-				row.rowId === updated.rowId ? updated : row,
+				row.entity === updated.entity && row.accountNo === updated.accountNo
+					? { ...updated, rowId: row.rowId }
+					: row,
 			),
 		);
 	};
@@ -131,7 +134,7 @@ export function AssignCase({
 			<Card className="flex min-h-0 flex-1 flex-col gap-0 py-0">
 				<CardHeader className="flex flex-row items-center justify-between gap-2 border-b py-3">
 					<h2 className="text-sm font-semibold">
-						{unassignedOnly ? "Unassigned Case" : "Assign Case"}{" "}
+						{unassignedOnly ? "Previous Cases" : "Assign Case"}{" "}
 						<span className="text-muted-foreground tabular-nums">
 							({total.toLocaleString()})
 						</span>
@@ -173,6 +176,8 @@ export function AssignCase({
 							// Unfiltered, so the panel's value dropdowns keep offering every
 							// value in the entity rather than narrowing as rules are added.
 							allRows={all}
+							matchingRows={ordered}
+							exportName={unassignedOnly ? "Previous Cases" : "Assign Case"}
 							sort={sort}
 							onSortChange={(key) => {
 								setSort((current) => nextSort(current, key));

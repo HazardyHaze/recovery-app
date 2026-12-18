@@ -22,6 +22,7 @@ import type {
 	AssignCaseUpdateResponse,
 	Entity,
 } from "@/features/assign-case/data";
+import { latestRemark } from "@/features/assign-case/data";
 
 const BASE = SERVICE_PATHS.collection;
 
@@ -39,6 +40,7 @@ function toAssignCase(row: AssignCaseListResponse): AssignCase {
 		officerId: row.OFFICER_ID ?? "",
 		officerName: row.OFFICER_NAME ?? row.OFFICER_ID ?? "",
 		entity: row.ENTITY ?? "",
+		blCode: row.BLCODE?.trim() || null,
 		accountNo: row.D_NO ?? "",
 		nric: row.IC ?? "",
 		name: row.CUST_NAME ?? "",
@@ -55,6 +57,11 @@ function toAssignCase(row: AssignCaseListResponse): AssignCase {
 		acctType: row.ACCT_TYPE || null,
 		recentCallOutcome: row.RECENT_CALL_OUTCOME || null,
 		callRemarks: row.CALL_REMARKS ?? null,
+		remark: latestRemark(row.CALL_REMARKS),
+		settlement: typeof row.SETTLEMENT_AMOUNT === "number" ? row.SETTLEMENT_AMOUNT : null,
+		disbursedDate: row.DISBURSED_DATE?.trim() || null,
+		fullAddress: row.FULL_ADDRESS?.trim() || null,
+		loanAmount: typeof row.LOAN_AMOUNT === "number" ? row.LOAN_AMOUNT : null,
 		employerName: row.EMPLOYER_NAME || null,
 		employerAddress: row.EMPLOYER_ADDR || null,
 		employerCity: row.EMPLOYER_CITY || null,
@@ -72,16 +79,41 @@ function toAssignCase(row: AssignCaseListResponse): AssignCase {
  *
  * POST /service-collection/collection/query/assign-case/list
  *
- * Requires an entity; there is no "all entities" call. Richer than
+ * The latest month's cases with no reason and no account type. Richer than
  * `list-of-cases`: this is the only endpoint carrying ROW_ID, the phone arrays
  * and the outstanding balance.
  */
-export async function getAssignCases(
+export function getAssignCases(
+	entity: Entity,
+	accessToken?: string,
+): Promise<AssignCase[]> {
+	return getCaseList("assign-case/list", entity, accessToken);
+}
+
+/**
+ * The same list for the months before the latest — cases never classified
+ * when their month was loaded, oldest first. The Unassigned Case table.
+ *
+ * POST /service-collection/collection/query/assign-case/previous-months
+ *
+ * Same row shape and scoping as assign-case/list, and already filtered by the
+ * backend, so the rows are shown as they come.
+ */
+export function getPreviousMonthsCases(
+	entity: Entity,
+	accessToken?: string,
+): Promise<AssignCase[]> {
+	return getCaseList("assign-case/previous-months", entity, accessToken);
+}
+
+/** Fetches and maps either case list — they share one row shape. */
+async function getCaseList(
+	endpoint: "assign-case/list" | "assign-case/previous-months",
 	entity: Entity,
 	accessToken?: string,
 ): Promise<AssignCase[]> {
 	const rows = await api.post<AssignCaseListResponse[]>(
-		`${BASE}/collection/query/assign-case/list`,
+		`${BASE}/collection/query/${endpoint}`,
 		{ entity },
 		{ accessToken },
 	);
@@ -96,7 +128,7 @@ export async function getAssignCases(
 
 	if (!Array.isArray(rows)) {
 		console.warn(
-			"assign-case/list did not return an array; got:",
+			`${endpoint} did not return an array; got:`,
 			rows === null || rows === undefined
 				? String(rows)
 				: `${typeof rows} with keys [${Object.keys(rows as object).join(", ")}]`,
@@ -111,7 +143,7 @@ export async function getAssignCases(
 	).length;
 	if (missingRowId > 0) {
 		console.warn(
-			`assign-case/list: ${missingRowId}/${list.length} rows carry no numeric ROW_ID; sample keys: [${Object.keys(list[0] ?? {}).join(", ")}]`,
+			`${endpoint}: ${missingRowId}/${list.length} rows carry no numeric ROW_ID; sample keys: [${Object.keys(list[0] ?? {}).join(", ")}]`,
 		);
 	}
 
@@ -152,7 +184,8 @@ export async function getAssignCaseOptions(
  *
  * POST /service-collection/collection/modify/assign-case/update
  *
- * A partial update: only `rowId` is required, and omitted fields stay
+ * A partial update: only `dNo` is required (with `entity` for a D_NO under
+ * two entities), and omitted fields stay
  * unchanged. Callers must therefore leave a field out rather than send null.
  *
  * The phone arrays REPLACE the stored list rather than appending, so a caller

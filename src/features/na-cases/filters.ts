@@ -11,6 +11,7 @@ import type { FilterColumn } from "@/hooks/use-data-filter";
 import type { NaCase } from "@/features/na-cases/data";
 
 export const FILTERABLE_COLUMNS: FilterColumn<NaCase>[] = [
+	{ key: "blCode", label: "BL Code", accessor: (r) => r.blCode },
 	{ key: "aging", label: "Aging Since", accessor: (r) => r.agingMonth },
 	{ key: "reason", label: "Reason", accessor: (r) => r.reason },
 	{ key: "acctType", label: "Account Type", accessor: (r) => r.acctType },

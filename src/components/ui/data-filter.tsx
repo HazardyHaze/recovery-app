@@ -35,6 +35,12 @@ type DataFilterProps<T> = {
 	 * so every value present is offered.
 	 */
 	rows: T[];
+	/**
+	 * Each column's options, by column key, in place of drawing them from
+	 * `rows` — for a list paged on the server, where the rows in hand are one
+	 * page. A column without an entry falls back to `rows`.
+	 */
+	options?: Record<string, string[]>;
 	/** Trigger label. */
 	label?: string;
 	/** Dropdowns per row; 1 suits a narrow sidebar, 2 a full-width table. */
@@ -66,6 +72,7 @@ export function DataFilter<T>({
 	filters,
 	onChange,
 	rows,
+	options: optionsByKey,
 	label = "Filter",
 	columnCount = 2,
 	className,
@@ -123,7 +130,7 @@ export function DataFilter<T>({
 						)}
 					>
 						{columns.map((column) => {
-							const options = optionsFor(rows, column);
+							const options = optionsByKey?.[column.key] ?? optionsFor(rows, column);
 							const value = filters[column.key] ?? ALL;
 							const active = value !== ALL;
 

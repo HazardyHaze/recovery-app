@@ -50,7 +50,11 @@ async function request<T>(
 	// the multipart boundary, and overriding it breaks file uploads.
 	const isFormData = body instanceof FormData;
 
-	const response = await fetch(`${API_BASE_URL}${path}`, {
+	// A full URL bypasses the shared host — for a service running elsewhere,
+	// such as a local backend while an endpoint is being tested.
+	const url = /^https?:\/\//.test(path) ? path : `${API_BASE_URL}${path}`;
+
+	const response = await fetch(url, {
 		method,
 		headers: {
 			...(isFormData ? {} : body !== undefined && { "Content-Type": "application/json" }),
