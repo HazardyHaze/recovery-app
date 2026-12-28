@@ -1002,6 +1002,19 @@ export const PAYMENT_OUTCOMES: OutcomeOption[] = [
 ];
 
 /**
+ * A follow up's outcome — required, and saved as the case's outcome as Call
+ * and Payment outcomes are. NA and MDI are the same codes Payment uses, so
+ * they mean the same thing everywhere (NA moves the case to NA Cases).
+ */
+export const FOLLOW_UP_OUTCOMES: OutcomeOption[] = [
+	{ code: "NA", label: "NA (Already Paid All Arrears)" },
+	{ code: "ACCEPTED", label: "Accepted" },
+	{ code: "NEW", label: "New" },
+	{ code: "SETTLED", label: "Settled" },
+	{ code: "MDI", label: "MDI (Malaysian Department of Insolvency)" },
+];
+
+/**
  * Body of /collection/modify/case/add-update.
  *
  * One shape for all four types — the backend reads only the fields its `type`
@@ -1012,7 +1025,7 @@ export type AddUpdateRequest = {
 	type: AddUpdateType;
 	/** PROMISE and PAYMENT only. */
 	amount?: number;
-	/** CALL and PAYMENT only — the short code, e.g. "PTP". */
+	/** CALL, PAYMENT and FOLLOW_UP — the short code, e.g. "PTP". */
 	outcome?: string;
 	/** PROMISE only, "yyyy-MM-dd". */
 	promiseBy?: string;

@@ -18,6 +18,7 @@ import {
 	ACTIVITY_KINDS,
 	ACTIVITY_TITLES,
 	CALL_OUTCOMES,
+	FOLLOW_UP_OUTCOMES,
 	PAYMENT_OUTCOMES,
 	formatRM,
 	formatRemarkDate,
@@ -833,6 +834,7 @@ function outcomeLabel(code: string): string {
 	return (
 		CALL_OUTCOMES.find((option) => option.code === code)?.label ??
 		PAYMENT_OUTCOMES.find((option) => option.code === code)?.label ??
+		FOLLOW_UP_OUTCOMES.find((option) => option.code === code)?.label ??
 		code
 	);
 }

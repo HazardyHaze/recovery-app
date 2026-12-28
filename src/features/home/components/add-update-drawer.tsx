@@ -26,6 +26,13 @@ import {
 	SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
 	addCaseUpdate,
@@ -35,6 +42,7 @@ import {
 import {
 	ADD_UPDATE_TYPES,
 	CALL_OUTCOMES,
+	FOLLOW_UP_OUTCOMES,
 	PAYMENT_BANKS,
 	PAYMENT_OUTCOMES,
 	formatRemarkDate,
@@ -155,6 +163,9 @@ export function AddUpdateDrawer({
 		pickedContact ??
 		(lastDialled && contactNumbers.includes(lastDialled) ? lastDialled : "");
 	const [paymentOutcome, setPaymentOutcome] = useState(PAYMENT_OUTCOMES[0].code);
+	// No default: an outcome like NA moves the case to NA Cases, so the officer
+	// must pick one deliberately.
+	const [followUpOutcome, setFollowUpOutcome] = useState("");
 	const [notes, setNotes] = useState("");
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -202,8 +213,8 @@ export function AddUpdateDrawer({
 
 	/**
 	 * Fields this type can't be saved without. Every type but Call needs its
-	 * date, and Promise and Payment their amount; Follow up also needs its note,
-	 * which is the whole of what it records.
+	 * date, and Promise and Payment their amount; Follow up also needs its
+	 * outcome. Notes are optional for every type.
 	 */
 	const missingFields = (): string[] => {
 		const fields: string[] = [];
@@ -213,7 +224,7 @@ export function AddUpdateDrawer({
 		// Required, so Finance always has proof to check a payment against. Once
 		// it's in S3 a retry doesn't need it picked again.
 		if (kind === "payment" && !receipt && !receiptUploaded) fields.push("Receipt");
-		if (kind === "remark" && !notes.trim()) fields.push("Notes");
+		if (kind === "remark" && !followUpOutcome) fields.push("Outcome");
 		return fields;
 	};
 
@@ -234,6 +245,7 @@ export function AddUpdateDrawer({
 		setOutcome(CALL_OUTCOMES[0].code);
 		setPickedContact(null);
 		setPaymentOutcome(PAYMENT_OUTCOMES[0].code);
+		setFollowUpOutcome("");
 		setNotes("");
 		setError(null);
 		setMissing([]);
@@ -291,7 +303,10 @@ export function AddUpdateDrawer({
 			if (date) body.paymentDate = date;
 		}
 		if (kind === "promise" && date) body.promiseBy = date;
-		if (kind === "remark" && date) body.followUpOn = date;
+		if (kind === "remark") {
+			if (date) body.followUpOn = date;
+			body.outcome = followUpOutcome;
+		}
 
 		setSaving(true);
 		setError(null);
@@ -388,6 +403,13 @@ export function AddUpdateDrawer({
 						?.label ||
 						saved?.RECENT_CALL_OUTCOME_DESC ||
 						paymentOutcome,
+				);
+			}
+			if (kind === "remark") {
+				parts.push(
+					FOLLOW_UP_OUTCOMES.find((option) => option.code === followUpOutcome)?.label ||
+						saved?.RECENT_CALL_OUTCOME_DESC ||
+						followUpOutcome,
 				);
 			}
 			// After the outcome, as the timeline shows it after a reload.
@@ -509,6 +531,40 @@ export function AddUpdateDrawer({
 									</button>
 								))}
 							</div>
+						</div>
+					) : null}
+
+					{kind === "remark" ? (
+						<div className="space-y-2.5">
+							<label className="block text-sm font-medium" htmlFor="follow-up-outcome">
+								Outcome
+								<span className="ml-0.5 text-destructive">*</span>
+							</label>
+							<Select
+								value={followUpOutcome || null}
+								onValueChange={(value) => setFollowUpOutcome((value as string | null) ?? "")}
+							>
+								<SelectTrigger
+									id="follow-up-outcome"
+									aria-required
+									aria-invalid={missing.includes("Outcome") && !followUpOutcome}
+									className={cn("w-full", flagged("Outcome", !followUpOutcome))}
+								>
+									<SelectValue placeholder="Select an outcome">
+										{(value: string | null) =>
+											FOLLOW_UP_OUTCOMES.find((option) => option.code === value)?.label ??
+											"Select an outcome"
+										}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									{FOLLOW_UP_OUTCOMES.map((option) => (
+										<SelectItem key={option.code} value={option.code}>
+											{option.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 						</div>
 					) : null}
 
@@ -721,13 +777,9 @@ export function AddUpdateDrawer({
 					<div className="space-y-2.5">
 						<label className="block text-sm font-medium" htmlFor="notes">
 							Notes
-							{kind === "remark" ? (
-								<span className="ml-0.5 text-destructive">*</span>
-							) : (
-								<span className="ml-1 text-xs font-normal text-muted-foreground">
-									(optional)
-								</span>
-							)}
+							<span className="ml-1 text-xs font-normal text-muted-foreground">
+								(optional)
+							</span>
 						</label>
 						<Textarea
 							id="notes"
@@ -735,9 +787,6 @@ export function AddUpdateDrawer({
 							placeholder="What happened?"
 							value={notes}
 							onChange={(event) => setNotes(event.target.value)}
-							aria-required={kind === "remark"}
-							aria-invalid={missing.includes("Notes") && !notes.trim()}
-							className={flagged("Notes", kind === "remark" && !notes.trim())}
 						/>
 					</div>
 
