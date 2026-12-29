@@ -2,9 +2,13 @@ import { getSession } from "@/lib/session";
 import type { Metadata } from "next";
 import { AccountDetailPage } from "@/features/home";
 import {
-	getAssignedCases,
 	getCaseClassificationOptions,
+	getCasePage,
 } from "@/features/home/api";
+import { casePageRequest } from "@/features/home/data";
+
+/** The page endpoint's cap — room for every partial match on the account no. */
+const MATCH_PAGE_SIZE = 200;
 
 /**
  * A case's detail pane as a whole page.
@@ -75,8 +79,23 @@ export default async function AccountPage({ params, searchParams }: PageProps) {
 		//
 		// Also the only source of the case's phone list, which the call picker
 		// needs — the loan record carries a single number at best.
-		getAssignedCases(accessToken)
-			.then((cases) =>
+		//
+		// Searched for on the backend (list-of-cases/page) rather than picked out
+		// of the whole caseload: the search matches the account no as a
+		// substring, narrowed to the entity, so this is a handful of rows rather
+		// than ~3,500.
+		getCasePage(
+			{
+				...casePageRequest({
+					page: 1,
+					search: decodedAccountNo,
+					filters: { entity: decodedEntity },
+				}),
+				size: MATCH_PAGE_SIZE,
+			},
+			accessToken,
+		)
+			.then(({ cases }) =>
 				cases.find(
 					(item) =>
 						item.accountNo === decodedAccountNo && item.entity === decodedEntity,

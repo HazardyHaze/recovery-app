@@ -1,5 +1,4 @@
 import {
-	getAssignedCases,
 	getAssignedTotals,
 	getCasePage,
 	getCaseClassificationOptions,
@@ -72,28 +71,13 @@ function loadClassificationOptions(accessToken?: string) {
 	});
 }
 
-/** Home: the whole caseload, searched and paged in the browser. */
-export async function loadHomeData(accessToken?: string) {
-	const stats = startHomeStats(accessToken);
-
-	const [cases, classificationOptions] = await Promise.all([
-		// Null rather than [] so the view can tell "failed" from "none assigned".
-		getAssignedCases(accessToken).catch((error) => {
-			console.error("Could not load assigned cases", error);
-			return null;
-		}),
-		loadClassificationOptions(accessToken),
-	]);
-
-	return { cases, classificationOptions, stats };
-}
-
 /**
- * Home (Temporary): only the first page of cases, in the default order — the
- * rest are fetched a page at a time as the user pages, searches, filters or
- * sorts (list-of-cases/page), instead of downloading all ~3,500 up front.
+ * Home and Home (Temporary): only the first page of cases, in the default
+ * order — the rest are fetched a page at a time as the user pages, searches,
+ * filters or sorts (list-of-cases/page), instead of downloading all ~3,500
+ * (~3 MB from list-of-cases) up front.
  */
-export async function loadHomeTempData(accessToken?: string) {
+export async function loadHomeData(accessToken?: string) {
 	const stats = startHomeStats(accessToken);
 	const firstRequest = casePageRequest({ page: 1 });
 
@@ -104,6 +88,9 @@ export async function loadHomeTempData(accessToken?: string) {
 
 	return { firstRequest, firstPage, classificationOptions, stats };
 }
+
+/** Home (Temporary) loads exactly what Home does; only the layout differs. */
+export const loadHomeTempData = loadHomeData;
 
 /**
  * New Case: the Home (Temporary) list opened on cases assigned today, newest

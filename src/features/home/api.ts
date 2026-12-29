@@ -20,6 +20,9 @@ import {
 	CALL_OUTCOMES,
 	FOLLOW_UP_OUTCOMES,
 	PAYMENT_OUTCOMES,
+	DEFAULT_NEW_CASE_RANGE,
+	NEW_CASE_RANGES,
+	assignedFromFor,
 	formatRM,
 	formatRemarkDate,
 } from "@/features/home/data";
@@ -43,7 +46,6 @@ import type {
 	CasePageRequest,
 	CasePageResponse,
 	GetRemarksResponse,
-	ListOfCasesResponse,
 	AssignCaseOptionsResponse,
 	CaseClassificationOptions,
 	SaveCaseClassificationRequest,
@@ -247,42 +249,42 @@ function toArray<T>(value: T[] | T | null | undefined): T[] {
 }
 
 /**
- * Every case assigned to the caller — the accounts list.
+ * How many cases landed in the New Case page's default window (today) — the
+ * sidebar badge.
  *
- * POST /service-collection/collection/query/dashboard/list-of-cases
+ * POST /service-collection/collection/query/dashboard/list-of-cases/page
  *
- * Returns the full set (~3,185 rows) in one response; the list paginates and
- * searches client-side. Rows still arrive wrapped in `ROWS` alongside the
- * paging counters, which are ignored now that there is only one page.
+ * Asks for one row and reads TOTAL, with the same window the New Case page
+ * opens on, so the badge and the page agree — rather than downloading every
+ * case (~3 MB from list-of-cases) to count them.
+ *
+ * Revalidated rather than re-fetched per navigation: this runs in the shell on
+ * every page, and a minute stale is fine for a queue marker.
+ *
+ * Returns null on failure rather than 0, so the badge can stay hidden instead
+ * of claiming an empty queue the backend never confirmed.
  */
-export async function getAssignedCases(
+export async function getNewCaseCount(
 	accessToken?: string,
-): Promise<AssignedCase[]> {
-	const result = await api.post<ListOfCasesResponse>(
-		`${BASE}/collection/query/dashboard/list-of-cases`,
-		undefined,
-		{ accessToken },
-	);
-
-	// Accepts either shape: the paged envelope wrapping rows in ROWS, or a bare
-	// array. Which one the endpoint returns has changed before, and reading the
-	// wrong key silently yields an empty list rather than an error.
-	const rows = Array.isArray(result)
-		? (result as unknown as CasesByCollectorResponse[])
-		: toArray(result?.ROWS);
-
-	if (rows.length === 0) {
-		console.warn(
-			"list-of-cases returned no rows; payload was",
-			result === null || result === undefined
-				? String(result)
-				: Array.isArray(result)
-					? "an empty array"
-					: `${typeof result} with keys [${Object.keys(result as object).join(", ")}]`,
+): Promise<number | null> {
+	const days =
+		NEW_CASE_RANGES.find((option) => option.key === DEFAULT_NEW_CASE_RANGE)?.days ?? null;
+	const request: CasePageRequest = {
+		page: 1,
+		size: 1,
+		...(days !== null && { assignedFrom: assignedFromFor(days) ?? undefined }),
+	};
+	try {
+		const result = await api.post<CasePageResponse | null>(
+			`${BASE}/collection/query/dashboard/list-of-cases/page`,
+			request,
+			{ accessToken, next: { revalidate: 60 } },
 		);
+		return typeof result?.TOTAL === "number" ? result.TOTAL : null;
+	} catch (error) {
+		console.error("Could not load the new case count", error);
+		return null;
 	}
-
-	return rows.map(toAssignedCase);
 }
 
 /** One list-of-cases row → the shape the case lists render. */

@@ -6,7 +6,7 @@ import { AppHeader } from "@/components/layout/app-header";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { DialerScripts } from "@/components/layout/dialer-scripts";
 import { HeaderSlotProvider } from "@/components/layout/header-slot";
-import { getNewCaseCount } from "@/features/new-case/api";
+import { getNewCaseCount } from "@/features/home/api";
 
 /**
  * App chrome: sidebar, header and the scrolling content area.
@@ -59,8 +59,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
  * The sidebar with its nav counts — the one place they're fetched. Streamed in
  * behind the count-less sidebar, so a slow count never holds up the page.
  *
- * `getNewCaseCount` reads the whole new-case list (~3,185 rows) to count it,
- * which is why it must not sit in front of every page.
+ * `getNewCaseCount` asks list-of-cases/page for today's TOTAL only — cheap now,
+ * but still a backend round trip, so it stays out of every page's critical path.
  */
 async function SidebarWithCounts() {
 	const session = await getSession();

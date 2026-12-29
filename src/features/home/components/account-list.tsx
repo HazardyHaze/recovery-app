@@ -26,6 +26,9 @@ import {
 	type AssignedCase,
 } from "@/features/home/data";
 
+/** Nothing to draw options from: the panel takes them from the facets. */
+const NO_ROWS: AssignedCase[] = [];
+
 type AccountListProps = {
 	/** The current page's rows, not the whole set. */
 	cases: AssignedCase[];
@@ -37,14 +40,17 @@ type AccountListProps = {
 	page: number;
 	pageCount: number;
 	onPageChange: (page: number) => void;
-	/** Filters every assigned case, not just the page in view. */
+	/** Searches every assigned case on the server, not just the page in view. */
 	search: string;
 	onSearchChange: (search: string) => void;
-	/** Field filters — applied by the parent, which holds the unpaged cases. */
+	/** Field filters — sent to the backend by the parent, which pages the list. */
 	filters: FilterState;
 	onFiltersChange: (filters: FilterState) => void;
-	/** Every assigned case, so the filter offers values beyond this page. */
-	allCases: AssignedCase[];
+	/**
+	 * Each filter's options, from list-of-cases/facets — the rows in hand are
+	 * one page, so they can't supply values from the rest of the caseload.
+	 */
+	filterOptions: Record<string, string[]>;
 	/** The filter columns in force — the parent's, so panel and filtering agree. */
 	filterColumns: FilterColumn<AssignedCase>[];
 };
@@ -61,14 +67,14 @@ export function AccountList({
 	onSearchChange,
 	filters,
 	onFiltersChange,
-	allCases,
+	filterOptions,
 	filterColumns,
 }: AccountListProps) {
 	return (
 		<Card className="flex h-full flex-col gap-0 overflow-hidden py-0">
 			<CardHeader className="flex flex-row items-center gap-2 border-b py-3">
-				{/* Searches every assigned case, not just the page in view: the whole
-				    set is in memory, so a match on page 40 still surfaces.
+				{/* Searches every assigned case, not just the page in view: the search
+				    runs on the backend, so a match on page 40 still surfaces.
 
 				    The input takes whatever width the filter button leaves; min-w-0
 				    lets it shrink in a narrow window rather than push the button out. */}
@@ -87,7 +93,8 @@ export function AccountList({
 					columns={filterColumns}
 					filters={filters}
 					onChange={onFiltersChange}
-					rows={allCases}
+					rows={NO_ROWS}
+					options={filterOptions}
 					columnCount={1}
 					className="shrink-0"
 				/>
